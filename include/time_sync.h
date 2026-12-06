@@ -25,3 +25,8 @@ void time_sync_tick();
 // connect. When the connection is lost it reconnects by itself with growing pauses, and every
 // WIFI_RADIO_RESET_MS of being offline it switches the radio off and on again. It never opens the setup portal.
 void wifi_keeper_tick();
+
+// Forgets the saved WiFi network (and only that: settings, alarm, reminders and the pet stay) and restarts. At the next
+// boot nothing is saved, so the setup portal (WIFI_PORTAL_AP_NAME) opens and a new network can be chosen - the same as
+// holding the knob at power-on, but from the settings page. Saves the time first. Does not return.
+void wifi_forget_and_restart();

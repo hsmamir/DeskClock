@@ -368,6 +368,14 @@ dialog .foot{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding-top:12px
 <p class="hint">Brownout یعنی افت ولتاژ تغذیه (سروو و صدا روی یک تغذیه‌اند): منبع تغذیه و کابل را بررسی کنید. ثبت‌ها در حافظهٔ فلش می‌مانند و با قطع برق پاک نمی‌شوند.</p></details>
 </div>
 
+<div class="card" id="wfSec">
+<h2><svg class="ic"><use href="#i-globe"/></svg>تغییر شبکه‌ی WiFi</h2>
+<details><summary>قطع اتصال و وصل‌شدن به WiFi جدید</summary>
+<p class="hint">اتصال ساعت به WiFi فعلی قطع و شبکه‌ی ذخیره‌شده فراموش می‌شود، سپس ساعت دوباره راه‌اندازی می‌شود و شبکه‌ی راه‌اندازی (DeskClock) را باز می‌کند تا WiFi جدید را انتخاب کنید. تنظیمات، آلارم، یادآورها و اطلاعات نوازش پاک نمی‌شوند. تا وصل‌شدن به WiFi جدید، این صفحه در دسترس نیست و آلارم با زمان ذخیره‌شده کار می‌کند.</p>
+<div class="pad"><button type="button" class="btn soft" id="wfBtn" style="width:100%">قطع WiFi فعلی و اتصال به WiFi جدید</button></div>
+</details>
+</div>
+
 <div class="card" id="frSec">
 <h2><svg class="ic"><use href="#i-power"/></svg>ریست کارخانه</h2>
 <details><summary>پاک‌کردن همه‌چیز</summary>
@@ -794,6 +802,11 @@ async function bootLog(){
   if($('frTxt').value.trim()!=='RESET')return;
   if(!confirm('همه‌چیز پاک شود و ساعت به تنظیمات کارخانه برگردد؟\n\nاین کار قابل بازگشت نیست.'))return;
   try{await api('/api/factory-reset',{confirm:'RESET'});$('frBtn').disabled=true;$('frTxt').value='';toast('ساعت در حال ریست است…');}
+  catch(e){toast(eMsg(e),'err');}
+ };
+ $('wfBtn').onclick=async()=>{
+  if(!confirm('اتصال به WiFi فعلی قطع شود و ساعت برای انتخاب WiFi جدید دوباره راه‌اندازی شود؟\n\nتا وصل‌شدن به شبکه‌ی جدید این صفحه باز نمی‌شود. تنظیمات شما پاک نمی‌شود.'))return;
+  try{await api('/api/wifi-reset',{confirm:'WIFI'});$('wfBtn').disabled=true;toast('WiFi فراموش شد؛ به شبکه‌ی DeskClock وصل شوید و WiFi جدید را انتخاب کنید');}
   catch(e){toast(eMsg(e),'err');}
  };
  $('uInstall').onclick=()=>{const v=$('uInstall').dataset.v;if(confirm('نسخه‌ی '+v+' نصب شود؟\n\nدانلود و نصب حدود یک دقیقه طول می‌کشد. در این مدت آلارم زنگ نمی‌زند و ساعت دوباره راه‌اندازی می‌شود. ساعت را از برق نکشید.'))uPost('/api/update/install',{version:v});};

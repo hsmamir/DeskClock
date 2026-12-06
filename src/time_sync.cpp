@@ -389,3 +389,20 @@ void time_sync_tick()
         syncTime();
     }
 }
+
+void wifi_forget_and_restart()
+{
+    Serial.println("WiFi: forgetting the saved network, restarting into the setup portal");
+    time_save_now(); // the clock keeps its time across the restart
+#ifdef USE_WOKWI_WIFI
+    WiFi.disconnect(true, true);
+#else
+    WiFiManager wm;
+    wm.resetSettings(); // same call the power-on knob hold uses: station off, stored network erased
+#endif
+    delay(300);
+    Serial.flush();
+    ESP.restart();
+    for (;;)
+        delay(1000);
+}

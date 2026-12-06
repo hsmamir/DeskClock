@@ -8,6 +8,7 @@
 #include "web_ui.h"
 #include "web_page.h"
 #include "settings.h"
+#include "time_sync.h"
 #include "audio.h"
 #include "alarm_ctrl.h"
 #include "occasion.h"
@@ -623,6 +624,29 @@ static void handleFactoryReset()
     s_resetAtMs = millis() + 1500;
 }
 
+// CHANGE WIFI from the settings page: forgets the saved network and restarts, so the setup portal opens for a new one.
+// Same locks as the factory reset except the typed word (nothing else is erased): JSON POST only, and the restart
+// happens ~1.5 s after the answer so the browser gets its reply.
+static bool s_wifiResetPending = false;
+static uint32_t s_wifiResetAtMs = 0;
+
+static void handleWifiReset()
+{
+    if (!authorized() || !requireJsonPost())
+        return;
+    JsonDocument doc;
+    if (!readJsonBody(doc))
+        return;
+    if (strcmp(doc["confirm"] | "", "WIFI") != 0)
+    {
+        sendError(400, "confirm missing");
+        return;
+    }
+    server.send(200, "application/json", "{\"ok\":true}");
+    s_wifiResetPending = true;
+    s_wifiResetAtMs = millis() + 1500;
+}
+
 // ---- RGB LED (applies at once, no "save" button; kept in flash by rgb_led.cpp) ----
 static void sendLed(int code)
 {
@@ -720,6 +744,7 @@ static void startServer()
     server.on("/api/led", HTTP_GET, handleGetLed);
     server.on("/api/led", HTTP_POST, handlePostLed);
     server.on("/api/factory-reset", HTTP_POST, handleFactoryReset);
+    server.on("/api/wifi-reset", HTTP_POST, handleWifiReset);
     server.onNotFound([]()
                       { server.send(404, "text/plain", "not found"); });
     server.begin();
@@ -755,6 +780,9 @@ void web_ui_tick()
 
     if (s_resetPending && (int32_t)(millis() - s_resetAtMs) >= 0)
         settings_factory_reset(); // does not return
+
+    if (s_wifiResetPending && (int32_t)(millis() - s_wifiResetAtMs) >= 0)
+        wifi_forget_and_restart(); // does not return
 
     if (s_restoreVolume && (int32_t)(millis() - s_restoreAtMs) >= 0)
     {
