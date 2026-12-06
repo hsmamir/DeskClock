@@ -13,6 +13,7 @@ Files marked *(portrait)* are only used by `LANDSCAPE_UI=0` and can be ignored f
 | Knob / touch pad behaviour, page order           | `touch.cpp`, `touch.h`, `state.h`, `display.cpp`                       |
 | Control shade (the pull-down menu) and its tiles | `quick_menu.*`, `display_menu.cpp`, `touch.cpp`, `display_landscape.h` |
 | First-boot setup / factory reset                 | `setup_wizard.*`, `display_setup.cpp`, `settings.*`, `touch.cpp`       |
+| WiFi connect, setup portal, "change WiFi"        | `time_sync.*`, `web_ui.cpp`, `web_page.h`, `display_screens.cpp`       |
 | Alarm                                            | `alarm_ctrl.*`, `settings.*`, `audio.*`, `quick_menu.cpp`              |
 | A new setting (saved in flash)                   | `settings.h`, `settings.cpp`, `web_ui.cpp`, `web_page.h`               |
 | Clock faces                                      | `display_clockstyles.cpp`, `display_digits.cpp`, `ui_state.*`          |
@@ -47,7 +48,7 @@ They share `g_state` (`state.h`) under `g_stateMutex`. Anything slow (flash writ
 | `occasion.h`, `jalali.h`                                                    | yearly occasions, Persian calendar                                                      |
 | `weather.h`, `weather_extras.h`, `weather_mood.h`                           | weather fetch, forecast / air quality data, weather-driven moods                        |
 | `sun.h`                                                                     | sunrise / sunset, night window, moon phase                                              |
-| `time_sync.h`                                                               | NTP, saved time across reboots, WiFi portal                                             |
+| `time_sync.h`                                                               | NTP, saved time across reboots, WiFi portal, `wifi_forget_and_restart()`                |
 | `web_ui.h`, `web_page.h`                                                    | settings web page (`web_page.h` is the embedded HTML)                                   |
 | `ota.h`, `update_check.h`, `update_certs.h`, `version.h`                    | wireless update, update check, firmware version                                         |
 | `boot_log.h`, `tls_lock.h`                                                  | boot counter / reset reasons, memory guard for TLS                                      |
@@ -73,7 +74,7 @@ They share `g_state` (`state.h`) under `g_stateMutex`. Anything slow (flash writ
 | `time_sync.cpp`                   | NTP, WiFi connect and setup portal                                                |
 | `weather.cpp`, `weather_mood.cpp` | Open-Meteo fetch, forecast, air quality, hot / cold / wind moods                  |
 | `sun.cpp`                         | sun and moon maths                                                                |
-| `web_ui.cpp`                      | settings web server and API                                                       |
+| `web_ui.cpp`                      | settings web server and API (incl. `/api/factory-reset`, `/api/wifi-reset`)       |
 | `ota.cpp`, `update_check.cpp`     | OTA and update check                                                              |
 | `boot_log.cpp`, `tls_lock.cpp`    | boot log, TLS memory guard                                                        |
 
@@ -115,4 +116,5 @@ They share `g_state` (`state.h`) under `g_stateMutex`. Anything slow (flash writ
 
 ## Other
 `docs/landscape-ui.md` (UI pages and controls), `docs/assembly.md`, `docs/hardware-measurements.md`, `docs/mechanical-design.md`,
-`docs/releasing.md`, `diagram.json` and `wokwi.toml` (Wokwi simulator), `partitions_ota_big.csv`, `tools/`, `3d-models/`.
+`docs/releasing.md`, `diagram.json` and `wokwi.toml` (Wokwi simulator), `partitions_ota_big.csv`, `tools/`, `3d-models/`
+(`3d-models/STL_PRINT/` holds the 11 print-ready enclosure parts).

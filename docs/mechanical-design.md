@@ -1,5 +1,7 @@
 # DeskClock Mechanical Design Specification
 
+> A reference enclosure now exists as print-ready STL files in [`3d-models/STL_PRINT/`](../3d-models/README.md) (11 parts, see [`assembly.md`](assembly.md)). This brief still applies to it and to any alternative design.
+
 ## Purpose
 
 This document describes the mechanical requirements for a 3D-printable enclosure for DeskClock. The project uses an ESP32 DevKit V1, an ST7735 TFT display, a JQ6500-16P audio module, a speaker, an SG90 servo, and three buttons.

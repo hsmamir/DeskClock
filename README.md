@@ -41,7 +41,7 @@ Everything else - alarm time, volume, city, timezone - is set from a small web p
 - **Web settings page** (Persian, right-to-left) with short feedback beeps, **OTA updates** (also straight from GitHub
   Releases, after you confirm, see [Updates from GitHub Releases](#updates-from-github-releases)), a diagnostics page on the
   screen, a task watchdog and a boot log that remembers why the chip reset.
-- **Community enclosure**: the 3D-printed case is designed by the community. See
+- **3D-printed enclosure**: a reference case (11 STL parts) is included and community designs are welcome. See
   [Enclosure and 3D printing](#enclosure-and-3d-printing).
 
 ## Hardware
@@ -159,7 +159,10 @@ Details:
 3. The clock syncs the time (NTP) and fetches the weather.
 4. Open **http://deskclock.local/** from a device on the same WiFi to set the alarm, city and timezone.
 
-To forget the saved WiFi network: **hold the rotary knob pushed in while powering on**.
+To switch to another WiFi network later, either open the settings page -> *System* tab -> **Change WiFi network**
+(the clock forgets the saved network, restarts and opens the **DeskClock** access point again; your settings, alarm and
+reminders are kept), or **hold the rotary knob pushed in while powering on**. If the saved network is gone and you cannot
+open the page, the knob way always works.
 
 Until the first NTP sync the clock restores the last time saved in flash (shown as approximate), so the alarm
 still works after a power cut without WiFi.
@@ -291,6 +294,8 @@ override the defaults in `config.h`.
 | Timezone        | a list of common zones or a custom POSIX rule (DST is handled)              |
 | Firmware update | check GitHub for a new release and install it after you confirm             |
 | Diagnostics     | boot log with the reason for each reset (power on, brownout, watchdog, ...) |
+| Change WiFi     | *System* tab: forget the saved network and reopen the setup portal (nothing else is erased) |
+| Factory reset   | *System* tab: erase everything (type `RESET` to confirm); the firmware stays |
 
 To protect the page, set `WEB_UI_PASSWORD` in `config.h` (HTTP Basic auth, user `admin`).
 
@@ -358,7 +363,7 @@ tools/          make_vlw.py builds the smooth fonts (needs Pillow); vlw_check.py
                 make_update_certs.py regenerates include/update_certs.h
 .github/        Issue / PR templates; workflows: Build (every PR) and Release firmware (on a v* tag)
 docs/           hardware measurements, mechanical design brief, assembly notes
-3d-models/      community enclosure designs (CAD, STL), see its README
+3d-models/      the reference enclosure (STL_PRINT/) and community designs (CAD, STL), see its README
 ```
 
 Tasks and what they share: the display, touch, servo and alarm tasks run on core 1 and are watched by the
@@ -372,11 +377,12 @@ DeskClock is open to community enclosure designs. Designers, makers and engineer
 - [`docs/hardware-measurements.md`](docs/hardware-measurements.md): measurement sheet for every module. Please fill it in
   for your own parts; boards and displays sold under the same name differ between suppliers.
 - [`docs/mechanical-design.md`](docs/mechanical-design.md): the mechanical design brief and requirements.
-- [`docs/assembly.md`](docs/assembly.md): assembly notes, to be completed by the enclosure contributor.
+- [`3d-models/STL_PRINT/`](3d-models/STL_PRINT/): the reference enclosure, 11 print-ready STL files (cream / dark / any colour in the file name).
+- [`docs/assembly.md`](docs/assembly.md): part list and assembly notes (screws, print settings and photos still to be added).
 - To propose or share a design, open an Issue with the **3D Design Proposal** template, then send a Pull Request.
   See [CONTRIBUTING.md](CONTRIBUTING.md).
 
-There is no official enclosure yet. A design counts as tested only after it has been printed and fitted to the real hardware.
+The enclosure in `3d-models/STL_PRINT/` is the reference design (a desktop robot with a servo-turned head). A design counts as tested only after it has been printed and fitted to the real hardware; until a test-fit is reported here, treat it as untested.
 
 ## Troubleshooting
 
@@ -388,7 +394,7 @@ There is no official enclosure yet. A design counts as tested only after it has 
 | Resets with "Brownout" in the boot log                               | stronger supply / cable; servo and speaker share it                                                                                |
 | Wrong sound plays                                                    | the files were copied in a different order; check the numbers in `config.h`                                                        |
 | No time after a power cut                                            | the clock restores the saved time and fixes it as soon as WiFi is back                                                             |
-| Wrong WiFi network                                                   | hold Mode while powering on to open the setup portal again                                                                         |
+| Wrong WiFi network                                                   | settings page -> System -> Change WiFi network, or hold the rotary knob pushed in while powering on to open the setup portal again |
 | "Check for updates" says no time yet                                 | wait for the first NTP sync (diagnostics page shows the last sync)                                                                 |
 | "Check for updates" says secure connection failed                    | GitHub may have changed its certificate authority: `python tools/make_update_certs.py`, see [docs/releasing.md](docs/releasing.md) |
 | Upload fails ("Failed to connect") or no boot with the display wired | GPIO2 (TFT DC) and GPIO15 (backlight) are ESP32 strapping pins: unplug those two wires, flash / reset, then plug them back         |
