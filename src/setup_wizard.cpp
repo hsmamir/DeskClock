@@ -210,7 +210,7 @@ void setup_tick(uint32_t now)
     bool tryStart;
     {
         Lock l;
-        if (m.active && m.previewPending && (uint32_t)(now - m.turnMs) >= 350) // the turning has stopped: let him hear it
+        if (m.active && m.previewPending && (int32_t)(now - m.turnMs) >= 350) // the turning has stopped: let him hear it
         {
             m.previewPending = false;
             preview = true;

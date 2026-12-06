@@ -36,6 +36,46 @@ static void onSntpSync(struct timeval *)
     s_sntpDone = true;
 }
 
+#ifndef USE_WOKWI_WIFI
+static_assert(sizeof(WIFI_PORTAL_PASSWORD) >= 9 && sizeof(WIFI_PORTAL_PASSWORD) <= 64,
+              "WIFI_PORTAL_PASSWORD (config.h) must be 8 to 63 characters: a WPA2 access point refuses anything else");
+#endif
+
+// ---- WiFi keeper state (see wifi_keeper_tick()) ----
+static volatile bool s_bootDone = false;  // the first connect (time_sync_init) is over; the keeper may act now
+static volatile uint8_t s_lastReason = 0; // reason code of the last disconnect event (0 = none yet)
+static bool s_eventsRegistered = false;
+static bool s_up = false;          // keeper's view: connected
+static uint32_t s_downSinceMs = 0; // 0 = not offline
+static uint32_t s_nextTryMs = 0;
+static uint32_t s_lastRadioResetMs = 0;
+static uint8_t s_tries = 0;
+
+// Disconnect reasons that mean "the router refused the password" (not "the router is away"):
+// 15 = 4-way handshake timeout, 202 = auth fail, 204 = handshake timeout.
+__attribute__((unused)) static bool reasonIsBadPassword(uint8_t r) { return r == 15 || r == 202 || r == 204; }
+
+// Runs in the WiFi event task: only remembers why the connection ended.
+static void onWifiEvent(WiFiEvent_t event, WiFiEventInfo_t info)
+{
+    if (event == ARDUINO_EVENT_WIFI_STA_DISCONNECTED)
+        s_lastReason = info.wifi_sta_disconnected.reason;
+}
+
+// Station mode with the driver's own auto-reconnect on, a hostname (shows up in the router's list) and the
+// event hook. Safe to call again (radio reset).
+static void prepareStation()
+{
+    WiFi.setHostname(WEB_HOSTNAME); // must come before mode(STA) to take effect
+    WiFi.mode(WIFI_STA);
+    WiFi.setAutoReconnect(true);
+    if (!s_eventsRegistered)
+    {
+        WiFi.onEvent(onWifiEvent);
+        s_eventsRegistered = true;
+    }
+}
+
 static void setPortalActive(bool active)
 {
     xSemaphoreTake(g_stateMutex, portMAX_DELAY);
@@ -151,12 +191,23 @@ static void syncTime()
     }
 }
 
+// Lower radio transmit power = lower current peaks (brownout, see config.h). Needs the WiFi driver to be
+// started, so it is called after WiFi.mode() and again after WiFiManager is done: the portal switches
+// the mode (AP+STA) and may restart the driver. The simulator has no such setting.
+static void applyWifiTxPower()
+{
+#ifndef USE_WOKWI_WIFI
+    bool ok = WiFi.setTxPower(WIFI_TX_POWER);
+    Serial.printf("WiFi: TX power %s, now %.1f dBm\n", ok ? "set" : "NOT set", WiFi.getTxPower() / 4.0f);
+#endif
+}
+
 #ifdef USE_WOKWI_WIFI
 
 // Simulator: no phone to join a portal, so connect to the fixed open network.
 static void connectWifi()
 {
-    WiFi.mode(WIFI_STA);
+    prepareStation();
     WiFi.begin(WOKWI_WIFI_SSID, WOKWI_WIFI_PASSWORD);
 
     uint32_t start = millis();
@@ -164,48 +215,152 @@ static void connectWifi()
     {
         delay(250);
     }
+    s_bootDone = true;
 }
 
 #else
 
-// Lower radio transmit power = lower current peaks (brownout, see config.h). Needs the WiFi driver to be
-// started, so it is called after WiFi.mode() and again after WiFiManager is done: the portal switches
-// the mode (AP+STA) and may restart the driver.
-static void applyWifiTxPower()
-{
-    bool ok = WiFi.setTxPower(WIFI_TX_POWER);
-    Serial.printf("WiFi: TX power %s, now %.1f dBm\n", ok ? "set" : "NOT set", WiFi.getTxPower() / 4.0f);
-}
-
-// Real hardware: WiFiManager tries the saved network first and only opens the
-// setup portal (blocking, up to WIFI_PORTAL_TIMEOUT_SEC) if that fails.
+// Real hardware.
+//  - A network is saved: try it WIFI_BOOT_ATTEMPTS times. If the router is just slow (power came back to both at
+//    once) it usually answers within a minute. If it still fails the portal is NOT opened - it would only block
+//    this task for minutes, switch the station off and leave the clock without WiFi even after the router is
+//    back. The clock starts offline and wifi_keeper_tick() keeps reconnecting. The one exception: the router
+//    answered but refused the password (it was changed) - then the portal opens so it can be entered again.
+//  - Nothing is saved (first boot, or the knob was held at power-on): the setup portal opens (WPA2, see
+//    WIFI_PORTAL_PASSWORD) and waits up to WIFI_PORTAL_TIMEOUT_SEC.
 static void connectWifi()
 {
-    WiFi.mode(WIFI_STA);
+    prepareStation();
     applyWifiTxPower();
 
-    WiFiManager wm;
-    wm.setConfigPortalTimeout(WIFI_PORTAL_TIMEOUT_SEC);
-    wm.setAPCallback([](WiFiManager *)
-                     { setPortalActive(true); });
-
     // Holding the rotary knob's push button while powering on forgets the saved
-    // network, which forces the portal to open — the way to switch WiFi without
+    // network, which forces the portal to open - the way to switch WiFi without
     // reflashing. (touch_init() sets this pin up too, but that task may not
     // have run yet, so set it here before reading.)
     pinMode(ROTARY_SW_PIN, INPUT_PULLUP);
     delay(50);
-    if (digitalRead(ROTARY_SW_PIN) == LOW)
-    {
-        wm.resetSettings();
-    }
+    const bool forget = digitalRead(ROTARY_SW_PIN) == LOW;
 
-    wm.autoConnect(WIFI_PORTAL_AP_NAME);
+    WiFiManager wm;
+    wm.setConnectTimeout(WIFI_BOOT_ATTEMPT_TIMEOUT_SEC);
+    wm.setConnectRetries(WIFI_BOOT_ATTEMPTS);
+    wm.setCleanConnect(true); // disconnect before every try: without it try 2 hit "sta is connecting, return error 0x3007"
+    wm.setConfigPortalTimeout(WIFI_PORTAL_TIMEOUT_SEC);
+    wm.setAPCallback([](WiFiManager *)
+                     { setPortalActive(true); });
+    if (forget)
+        wm.resetSettings();
+
+    const bool saved = wm.getWiFiIsSaved();
+    wm.setEnableConfigPortal(!saved); // saved network: only try it; nothing saved: portal
+    s_lastReason = 0;
+    bool ok = wm.autoConnect(WIFI_PORTAL_AP_NAME, WIFI_PORTAL_PASSWORD);
+
+    if (!ok && saved && reasonIsBadPassword(s_lastReason))
+    {
+        Serial.printf("WiFi: the saved network refused the password (reason %u) - opening the setup portal\n", (unsigned)s_lastReason);
+        wm.setEnableConfigPortal(true);
+        wm.startConfigPortal(WIFI_PORTAL_AP_NAME, WIFI_PORTAL_PASSWORD);
+    }
     setPortalActive(false);
+
+    // The portal leaves the radio in AP / AP+STA mode and with the station possibly switched off.
+    prepareStation();
     applyWifiTxPower();
+    if (WiFi.status() != WL_CONNECTED && WiFi.SSID().length() > 0)
+        WiFi.begin(); // saved network, driver's stored config: start one more try right away
+    s_bootDone = true;
 }
 
 #endif
+
+// Radio off and on again: the cure for a driver that is stuck (no events, status never changes).
+static void resetRadio()
+{
+    Serial.println("WiFi: switching the radio off and on again");
+    WiFi.disconnect(true, false); // station off, saved network kept
+    vTaskDelay(pdMS_TO_TICKS(300));
+    prepareStation();
+    applyWifiTxPower();
+}
+
+void wifi_keeper_tick()
+{
+    if (!s_bootDone)
+        return; // time_sync_init() is still connecting (and may be showing the portal)
+
+    const uint32_t now = millis();
+
+    if (WiFi.status() == WL_CONNECTED)
+    {
+        if (!s_up)
+        {
+            s_up = true;
+            if (s_downSinceMs)
+                Serial.printf("WiFi: connected again after %u s (%u tries)\n", (unsigned)((now - s_downSinceMs) / 1000UL), (unsigned)s_tries);
+            s_downSinceMs = 0;
+            s_tries = 0;
+        }
+        return;
+    }
+
+    // ---- offline ----
+    if (s_up || s_downSinceMs == 0)
+    {
+        if (s_up)
+            Serial.printf("WiFi: connection lost (reason %u)\n", (unsigned)s_lastReason);
+        s_up = false;
+        s_downSinceMs = now ? now : 1;
+        s_lastRadioResetMs = now;
+        s_tries = 0;
+        s_nextTryMs = now + WIFI_RECONNECT_FIRST_MS; // the driver's own auto-reconnect gets the first moment
+        return;
+    }
+    if ((int32_t)(now - s_nextTryMs) < 0)
+        return;
+
+    // Nothing saved (first boot, portal not finished): nothing to reconnect to.
+    if (WiFi.SSID().length() == 0)
+    {
+        s_nextTryMs = now + 30000UL;
+        return;
+    }
+
+    if ((uint32_t)(now - s_lastRadioResetMs) >= WIFI_RADIO_RESET_MS)
+    {
+        s_lastRadioResetMs = now;
+        resetRadio();
+    }
+    else if (WiFi.getMode() != WIFI_STA)
+    {
+        prepareStation(); // something left the radio in another mode
+        applyWifiTxPower();
+    }
+
+    if (s_tries < 3 || s_tries % 10 == 0)
+        Serial.printf("WiFi: reconnect try %u (last reason %u)\n", (unsigned)(s_tries + 1), (unsigned)s_lastReason);
+
+    // Two ways in turn: reconnect() asks the driver to connect again, disconnect() + begin() starts from a clean
+    // state. Neither one is given the password again, so nothing is written to flash on every try.
+    if (s_tries % 3 == 2)
+    {
+        WiFi.disconnect(false, false);
+        vTaskDelay(pdMS_TO_TICKS(150));
+        WiFi.begin();
+    }
+    else
+        WiFi.reconnect();
+
+    // Wait twice as long after every failed try: 2 s, 4 s, 8 s ... up to WIFI_RECONNECT_MAX_MS.
+    uint32_t wait = WIFI_RECONNECT_FIRST_MS;
+    for (uint8_t i = 0; i < s_tries && wait < WIFI_RECONNECT_MAX_MS; i++)
+        wait *= 2;
+    if (wait > WIFI_RECONNECT_MAX_MS)
+        wait = WIFI_RECONNECT_MAX_MS;
+    if (s_tries < 250)
+        s_tries++;
+    s_nextTryMs = now + wait;
+}
 
 void time_sync_init()
 {
@@ -224,11 +379,10 @@ void time_sync_tick()
 {
     saveTimeIfDue(); // before the WiFi check, so it also works offline
 
+    // Reconnecting is wifi_keeper_tick()'s job (own task, once a second): this task is often busy for a long time
+    // (NTP wait, update check), which is why the clock used to stay offline after a drop.
     if (WiFi.status() != WL_CONNECTED)
-    {
-        WiFi.reconnect(); // retries the saved network; does nothing if none is saved
         return;
-    }
 
     if (!readTimeSynced() || readTimeApprox() || (millis() - s_lastSyncMs) > NTP_RESYNC_INTERVAL_MS)
     {

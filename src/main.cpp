@@ -85,7 +85,7 @@ struct TaskEntry
     const char *name;
     TaskHandle_t handle;
 };
-static TaskEntry s_tasks[9];
+static TaskEntry s_tasks[10]; // display touch servo alarm time wifi weather web ota led
 static uint8_t s_taskCount = 0;
 
 static void startTask(TaskFunction_t fn, const char *name, uint32_t stackBytes, UBaseType_t priority, BaseType_t core)
@@ -171,6 +171,18 @@ static void timeTask(void *pvParameters)
     {
         time_sync_tick();
         update_tick(); // automatic firmware-update check (first one UPDATE_AUTO_FIRST_DELAY_MS after boot)
+        vTaskDelay(tickDelay);
+    }
+}
+
+static void wifiTask(void *pvParameters)
+{
+    // Keeps the WiFi connection alive (reconnects by itself after a drop). Its own task because the time task is
+    // blocked for long stretches (NTP wait, update check) and used to retry only every 30 s - or never.
+    const TickType_t tickDelay = pdMS_TO_TICKS(1000);
+    for (;;)
+    {
+        wifi_keeper_tick();
         vTaskDelay(tickDelay);
     }
 }
@@ -274,6 +286,7 @@ void setup()
     startTask(servoTask, "servo", 3072, 2, 1);
     startTask(alarmTask, "alarm", 6144, 2, 1); // audio_tick() reaches audio -> sun -> Serial.printf like the touch task; reminders_tick() writes NVS
     startTask(timeTask, "time", 8192, 1, 0);
+    startTask(wifiTask, "wifi", 3584, 2, 0); // reconnects after a drop (see time_sync.cpp)
     startTask(weatherTask, "weather", 10240, 1, 0);
     startTask(webTask, "web", 8192, 1, 0);
     startTask(otaTask, "ota", 6144, 1, 0);

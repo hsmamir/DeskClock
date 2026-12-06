@@ -1,12 +1,32 @@
 #pragma once
 
 // ---- WiFi ----
-// Real hardware: no SSID/password lives in code. On first boot (or whenever
-// the saved network can't be reached) the clock opens a setup access point —
-// join it from a phone, pick your network and enter its password.
+// Real hardware: no SSID/password of your router lives in code. On first boot (or whenever
+// the saved network is unusable because its password was refused) the clock opens a setup access
+// point - join it from a phone, pick your network and enter its password.
 // To forget the saved network later: hold the rotary knob's push button while powering on.
 #define WIFI_PORTAL_AP_NAME "DeskClock"
 #define WIFI_PORTAL_TIMEOUT_SEC 180
+
+// Password of the setup access point itself (WPA2, so nobody can join the portal and read or change the
+// router password you type into it). 8 to 63 characters. CHANGE IT - the default is public. It is shown on
+// the clock's own screen while the portal is open (WIFI_PORTAL_SHOW_PASSWORD), so you do not have to remember it.
+#define WIFI_PORTAL_PASSWORD "86662624"
+#define WIFI_PORTAL_SHOW_PASSWORD 1 // 1 = the portal screen prints the password under the network name
+
+// Connecting at power-on: the saved network is tried WIFI_BOOT_ATTEMPTS times, WIFI_BOOT_ATTEMPT_TIMEOUT_SEC
+// seconds each (a router that boots at the same time as the clock needs a minute or two). If it still fails the
+// clock does NOT open the portal (the network is saved, it is only not there yet): it starts normally and the
+// background reconnect below keeps trying. Only a refused password opens the portal.
+#define WIFI_BOOT_ATTEMPTS 3
+#define WIFI_BOOT_ATTEMPT_TIMEOUT_SEC 20
+
+// Reconnecting while running: when the connection is lost the clock retries by itself, first after
+// WIFI_RECONNECT_FIRST_MS, then slower (see the table in time_sync.cpp) up to WIFI_RECONNECT_MAX_MS between tries.
+// Every WIFI_RADIO_RESET_MS of being offline the WiFi radio is switched off and on again (a wedged driver).
+#define WIFI_RECONNECT_FIRST_MS 2000
+#define WIFI_RECONNECT_MAX_MS 30000
+#define WIFI_RADIO_RESET_MS (5UL * 60 * 1000)
 
 // Wokwi build only (USE_WOKWI_WIFI): a simulator has no phone to join the
 // portal, so it connects straight to Wokwi's open simulated network.
@@ -37,8 +57,15 @@
 // city/coordinates, timezone) are only the FACTORY DEFAULTS: once you save
 // something from the page, the saved value in flash wins.
 #define WEB_HOSTNAME "deskclock" // -> deskclock.local
-#define WEB_UI_PASSWORD ""       // "" = open to anyone on your WiFi; otherwise HTTP
-                                 // Basic auth with user "admin" and this password
+// Login of the settings page (HTTP Basic auth: the browser asks once and remembers it). "" as the password turns the
+// login off and leaves the page open to anyone on your WiFi. 8 or more characters. CHANGE IT - the default is public.
+// (HTTP is not encrypted: the login protects against other people on your WiFi using the page, not against someone
+// who can read the WiFi traffic.)
+#define WEB_UI_USER "admin"
+#define WEB_UI_PASSWORD "deskclock-admin"
+// Brute-force brake: after WEB_UI_MAX_FAILS wrong logins in a row the page answers "429" for WEB_UI_LOCK_SEC seconds.
+#define WEB_UI_MAX_FAILS 5
+#define WEB_UI_LOCK_SEC 60
 
 // Default timezone: POSIX rule, so DST is handled automatically. Iran has had
 // no DST since 2022, hence a fixed +3:30. Other examples:

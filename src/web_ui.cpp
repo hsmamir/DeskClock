@@ -33,14 +33,48 @@ static bool s_restoreVolume = false;
 static uint32_t s_restoreAtMs = 0;
 static const uint32_t PREVIEW_MS = 5000;
 
-// Optional HTTP Basic auth (user "admin"); off while WEB_UI_PASSWORD is "".
+// HTTP Basic auth (user WEB_UI_USER, password WEB_UI_PASSWORD from config.h); off only while the password is "".
+// Every page and every /api/ route calls this first. Brute-force brake: WEB_UI_MAX_FAILS wrong logins in a row lock the
+// page for WEB_UI_LOCK_SEC seconds (answer 429). A request without any login (the browser's first, unauthenticated
+// try) is not a failed login and does not count.
+static_assert(sizeof(WEB_UI_PASSWORD) <= 1 || sizeof(WEB_UI_PASSWORD) >= 9,
+              "WEB_UI_PASSWORD (config.h) must be empty (login off) or at least 8 characters");
+static uint8_t s_authFails = 0;
+static bool s_authLocked = false;
+static uint32_t s_authLockUntilMs = 0;
+
 static bool authorized()
 {
     if (sizeof(WEB_UI_PASSWORD) <= 1)
         return true;
-    if (server.authenticate("admin", WEB_UI_PASSWORD))
+
+    const uint32_t now = millis();
+    if (s_authLocked)
+    {
+        if ((int32_t)(now - s_authLockUntilMs) < 0)
+        {
+            server.sendHeader("Retry-After", String((s_authLockUntilMs - now) / 1000UL + 1));
+            server.send(429, "text/plain", "too many wrong logins, try again in a minute");
+            return false;
+        }
+        s_authLocked = false; // the lock has run out
+        s_authFails = 0;
+    }
+
+    if (server.authenticate(WEB_UI_USER, WEB_UI_PASSWORD))
+    {
+        s_authFails = 0;
         return true;
-    server.requestAuthentication();
+    }
+
+    if (server.hasHeader("Authorization") && ++s_authFails >= WEB_UI_MAX_FAILS)
+    {
+        s_authLocked = true;
+        s_authLockUntilMs = now + (uint32_t)WEB_UI_LOCK_SEC * 1000UL;
+        s_authFails = 0;
+        Serial.println("Web: too many wrong logins - settings page locked for a while");
+    }
+    server.requestAuthentication(BASIC_AUTH, "DeskClock");
     return false;
 }
 
@@ -659,8 +693,9 @@ static void handleRoot()
 static void startServer()
 {
     // needed so the POST handlers can read Content-Type and handleRoot() can read If-None-Match
-    static const char *keys[] = {"Content-Type", "If-None-Match"};
-    server.collectHeaders(keys, 2);
+    // (Authorization: to tell a wrong login from the first request without one, see authorized())
+    static const char *keys[] = {"Content-Type", "If-None-Match", "Authorization"};
+    server.collectHeaders(keys, 3);
 
     server.on("/", HTTP_GET, handleRoot);
     server.on("/api/settings", HTTP_GET, handleGetSettings);

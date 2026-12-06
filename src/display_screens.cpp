@@ -26,6 +26,16 @@ namespace disp
         }
     }
 
+    // "Pass: <password>" in the biggest font that fits the screen width (the password is the one from config.h).
+    static void drawPortalPassword(int16_t y)
+    {
+        char line[96];
+        snprintf(line, sizeof(line), "Pass: %s", WIFI_PORTAL_PASSWORD);
+        const uint8_t font = tft.textWidth(line, 2) <= SW - 6 ? 2 : 1;
+        tft.setTextColor(C_WHITE);
+        tft.drawString(line, SW / 2, y, font);
+    }
+
     void drawPortalScreen()
     {
         tft.fillScreen(C_BG);
@@ -47,22 +57,28 @@ namespace disp
 #endif
         tft.setTextDatum(MC_DATUM);
 #if LANDSCAPE_UI
-        // 128 px tall: three lines under the eyes
+        // 128 px tall: label, network name, password, address
         tft.setTextColor(C_SOFT);
-        tft.drawString("Join WiFi network:", SW / 2, (int16_t)(H * 0.56f), 2);
+        tft.drawString("Join WiFi network:", SW / 2, (int16_t)(H * 0.53f), 1);
         tft.setTextColor(C_AMBER);
-        tft.drawString(WIFI_PORTAL_AP_NAME, SW / 2, (int16_t)(H * 0.73f), 4);
+        tft.drawString(WIFI_PORTAL_AP_NAME, SW / 2, (int16_t)(H * 0.68f), 4);
+#if WIFI_PORTAL_SHOW_PASSWORD
+        drawPortalPassword((int16_t)(H * 0.86f));
+#endif
         tft.setTextColor(C_SOFT);
-        tft.drawString("192.168.4.1", SW / 2, (int16_t)(H * 0.90f), 2);
+        tft.drawString("192.168.4.1", SW / 2, (int16_t)(H * 0.965f), 1);
 #else
         tft.setTextColor(C_WHITE);
         tft.drawString("WiFi setup", SW / 2, (int16_t)(H * 0.50f), 2);
         tft.setTextColor(C_SOFT);
         tft.drawString("Join network:", SW / 2, (int16_t)(H * 0.60f), 2);
         tft.setTextColor(C_AMBER);
-        tft.drawString(WIFI_PORTAL_AP_NAME, SW / 2, (int16_t)(H * 0.72f), 4);
+        tft.drawString(WIFI_PORTAL_AP_NAME, SW / 2, (int16_t)(H * 0.71f), 4);
+#if WIFI_PORTAL_SHOW_PASSWORD
+        drawPortalPassword((int16_t)(H * 0.83f));
+#endif
         tft.setTextColor(C_SOFT);
-        tft.drawString("192.168.4.1", SW / 2, (int16_t)(H * 0.86f), 2);
+        tft.drawString("192.168.4.1", SW / 2, (int16_t)(H * 0.93f), 2);
 #endif
     }
 

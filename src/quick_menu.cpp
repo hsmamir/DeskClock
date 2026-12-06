@@ -417,7 +417,10 @@ void quickmenu_tick(uint32_t now)
     bool ringing = g_state.alarmActive;
     xSemaphoreGive(g_stateMutex);
 
-    if (open && (ringing || dm != DisplayMode::MENU || (uint32_t)(now - last) >= QUICK_MENU_TIMEOUT_MS))
+    // Signed difference on purpose: touch_tick() takes `now` at the start of its pass, and a tap in the same pass opens
+    // the menu with a millis() that is a few ms LATER. An unsigned (now - last) then wrapped to a huge number and the
+    // menu closed again at once ("Menu: closes (no input (time-out))" right after the tap).
+    if (open && (ringing || dm != DisplayMode::MENU || (int32_t)(now - last) >= (int32_t)QUICK_MENU_TIMEOUT_MS))
     {
 #if KNOB_DEBUG
         Serial.printf("Menu: closes (%s)\n", ringing ? "the alarm rings" : (dm != DisplayMode::MENU ? "the page was changed by something else" : "no input (time-out)"));

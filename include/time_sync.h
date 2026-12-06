@@ -19,3 +19,9 @@ void time_sync_init();
 // approximate), reconnects WiFi if dropped, and saves the current time to
 // flash every TIME_SAVE_INTERVAL_MS (also while offline).
 void time_sync_tick();
+
+// Keeps the WiFi connection alive. Called once a second from its own task (main.cpp, wifiTask), NOT from the
+// time task, which can be busy for a long time. Does nothing until time_sync_init() has finished its first
+// connect. When the connection is lost it reconnects by itself with growing pauses, and every
+// WIFI_RADIO_RESET_MS of being offline it switches the radio off and on again. It never opens the setup portal.
+void wifi_keeper_tick();
