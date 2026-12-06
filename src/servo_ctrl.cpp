@@ -32,11 +32,12 @@ static Servo servo;
 #define SERVO_TIMER_BITS 16
 #endif
 // ---- Hold at rest ----
-// 1 = the servo stays powered (attached) after a movement and keeps holding the head at the zero point: it can't sag
-//     or drift, and it never has to snap back to position when the next movement starts. 0 = the old behaviour (let
-//     go 400 ms after each movement; saves a little current but the head is free to drift with the load).
+// 0 = (default, saves battery) the servo is powered only while it moves: SERVO_SETTLE_MS (400 ms) after a movement
+//     it is detached and the signal line is parked LOW, so it draws no holding current.
+// 1 = the servo stays powered after a movement and keeps holding the zero point (the head can't sag or drift, but the
+//     servo draws current all the time).
 #ifndef SERVO_HOLD_AT_REST
-#define SERVO_HOLD_AT_REST 1
+#define SERVO_HOLD_AT_REST 0
 #endif
 // Pulse range of the servo (microseconds) for 0 and 180 degrees; same values as the old attach(500, 2400).
 static const int SERVO_MIN_US = 500;
