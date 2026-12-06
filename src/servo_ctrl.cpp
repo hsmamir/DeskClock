@@ -7,6 +7,20 @@
 
 static Servo servo;
 
+// ---- Calibration: the horn on the servo shaft is not perfectly straight ----
+// SERVO_TRIM_DEG shifts EVERY angle by this many degrees (can be negative, decimals are fine, e.g. 4.5). All the
+// angles in config.h stay "logical" (90 = the head looks straight); the trim is added only at the very last step, so
+// the pet wiggle, the alarm sweep and the head-follows-the-eyes all move around the corrected centre.
+// How to find the value: upload, look at the head at rest. Head turned too far one way -> go the other way, change
+// the number by 3-5, upload again, repeat until it looks straight. You can also set it without editing this file:
+// add  -D SERVO_TRIM_DEG=5  to build_flags in platformio.ini.
+#ifndef SERVO_TRIM_DEG
+#define SERVO_TRIM_DEG 35.0f
+#endif
+// Pulse range of the servo (microseconds) for 0 and 180 degrees; same values as the old attach(500, 2400).
+static const int SERVO_MIN_US = 500;
+static const int SERVO_MAX_US = 2400;
+
 // This owns the *timing* of each mood's movement, not just its target angle:
 // a pet wiggle is one out-and-back motion that then hands mood back to
 // IDLE_BLINK itself, and an alarm sweep repeats until alarmActive clears.
@@ -24,17 +38,19 @@ static ServoAnim animState = ServoAnim::REST;
 static uint32_t animStepStartMs = 0;
 static bool sweepAtAlertAngle = false;
 
-static const uint16_t WIGGLE_LEG_MS = 180; // time for each half of the pet wiggle
-static const uint16_t SWEEP_LEG_MS = 220;  // time for each half of the alarm sweep
-static const uint16_t PURR_LEG_MS = 70;    // one tremble step while purring
+// Slower legs = gentler on the servo and the gears (the old values were 180 / 220 / 70 ms).
+static const uint16_t WIGGLE_LEG_MS = 380; // time for each half of the pet wiggle
+static const uint16_t SWEEP_LEG_MS = 480;  // time for each half of the alarm sweep
+static const uint16_t PURR_LEG_MS = 160;   // one tremble step while purring
 static bool purrUp = false;
 
 // ---- Eased movement ----
 // Visible movements are not one jump: every SERVO_STEP_MS the angle moves along a smoothstep curve from
-// where it is to the target, taking `durMs` in total.
+// where it is to the target, taking `durMs` in total. The angle is a float and goes to the servo in microseconds, so
+// slow movements are really smooth instead of moving in 1-degree steps.
 static float curAngle = SERVO_REST_ANGLE;
 static float moveFrom = SERVO_REST_ANGLE;
-static int moveTo = SERVO_REST_ANGLE;
+static float moveTo = SERVO_REST_ANGLE;
 static uint32_t moveStartMs = 0, moveLastStepMs = 0;
 static uint16_t moveDurMs = 0;
 static bool moveActive = false;
@@ -42,7 +58,7 @@ static bool moveActive = false;
 // What the current pet reaction does with the head (chosen when it starts).
 struct PetMotion
 {
-    int outAngle;
+    float outAngle;
     uint16_t outMs, holdMs, backMs;
 };
 static PetMotion petMotion = {SERVO_PET_ANGLE, WIGGLE_LEG_MS, 0, WIGGLE_LEG_MS};
@@ -57,11 +73,12 @@ static uint32_t releaseAtMs = 0;
 // The display asks for an angle; the servo task moves toward it in small steps (smooth, quiet) and, once it is back at
 // rest, lets go again.
 static volatile bool lookWanted = false;
-static volatile int lookTargetAngle = SERVO_REST_ANGLE;
+static volatile float lookTargetAngle = SERVO_REST_ANGLE;
 static bool lookTurned = false; // the head is (or was) away from rest because of servo_look
 static uint32_t lookLastStepMs = 0;
-static const uint16_t LOOK_STEP_MS = 30;
-static const int LOOK_STEP_DEG = 2;
+static const uint16_t LOOK_STEP_MS = 20;
+static const float LOOK_STEP_MAX_DEG = 0.8f; // fastest the head follows the eyes: 0.8 deg / 20 ms = 40 deg/s (was 66)
+static const float LOOK_STEP_MIN_DEG = 0.2f; // never slower than this, so it still arrives
 
 static Mood readMood()
 {
@@ -88,19 +105,24 @@ static bool readAlarmActive()
 
 // Moves to `angle`, attaching first if the servo was released. Cancels any
 // pending release.
-static void servoMove(int angle)
+static void servoMove(float angle)
 {
     if (!servo.attached())
     {
         servo.setPeriodHertz(50);
-        servo.attach(SERVO_PIN, 500, 2400);
+        servo.attach(SERVO_PIN, SERVO_MIN_US, SERVO_MAX_US);
     }
-    servo.write(angle);
-    curAngle = angle;
+    float a = angle + SERVO_TRIM_DEG; // the calibration, added last
+    if (a < 0.0f)
+        a = 0.0f;
+    if (a > 180.0f)
+        a = 180.0f;
+    servo.writeMicroseconds((int)lroundf(SERVO_MIN_US + a * (float)(SERVO_MAX_US - SERVO_MIN_US) / 180.0f));
+    curAngle = angle; // the logical angle (without the trim)
     releasePending = false;
 }
 
-static void moveStart(int to, uint16_t durMs, uint32_t now)
+static void moveStart(float to, uint16_t durMs, uint32_t now)
 {
     moveFrom = curAngle;
     moveTo = to;
@@ -125,8 +147,9 @@ static bool moveStep(uint32_t now)
         moveActive = false;
         return false;
     }
-    float e = t * t * (3.0f - 2.0f * t);
-    servoMove((int)lroundf(moveFrom + (moveTo - moveFrom) * e));
+    // smootherstep: starts and ends with zero speed AND zero acceleration (softer than the old smoothstep)
+    float e = t * t * t * (t * (t * 6.0f - 15.0f) + 10.0f);
+    servoMove(moveFrom + (moveTo - moveFrom) * e);
     return true;
 }
 
@@ -148,14 +171,15 @@ static void servoReleaseIfDue(uint32_t now)
     digitalWrite(SERVO_PIN, LOW);
 }
 
-// Idle only: step the head toward what servo_look asked for (or back to rest).
+// Idle only: step the head toward what servo_look asked for (or back to rest). The step is proportional to the
+// distance (fast far away, slow when close), so the head eases in and out and never snaps.
 static void lookStep(uint32_t now)
 {
     if (moveActive || (uint32_t)(now - lookLastStepMs) < LOOK_STEP_MS)
         return;
-    int target = lookWanted ? (int)lookTargetAngle : SERVO_REST_ANGLE;
-    int cur = (int)lroundf(curAngle);
-    if (cur == target)
+    float target = lookWanted ? (float)lookTargetAngle : (float)SERVO_REST_ANGLE;
+    float d = target - curAngle;
+    if (fabsf(d) < 0.05f)
     {
         if (lookTurned && !lookWanted)
         {
@@ -165,12 +189,15 @@ static void lookStep(uint32_t now)
         return;
     }
     lookLastStepMs = now;
-    int d = target - cur;
-    if (d > LOOK_STEP_DEG)
-        d = LOOK_STEP_DEG;
-    else if (d < -LOOK_STEP_DEG)
-        d = -LOOK_STEP_DEG;
-    servoMove(cur + d);
+    float step = d * 0.12f;
+    float mag = fabsf(step);
+    if (mag > LOOK_STEP_MAX_DEG)
+        step = (d > 0) ? LOOK_STEP_MAX_DEG : -LOOK_STEP_MAX_DEG;
+    else if (mag < LOOK_STEP_MIN_DEG)
+        step = (d > 0) ? LOOK_STEP_MIN_DEG : -LOOK_STEP_MIN_DEG;
+    if (fabsf(step) >= fabsf(d))
+        step = d; // the last bit: land exactly on the target
+    servoMove(curAngle + step);
     lookTurned = true;
 }
 
@@ -180,7 +207,7 @@ void servo_look(float x)
         x = 1.0f;
     if (x < -1.0f)
         x = -1.0f;
-    lookTargetAngle = SERVO_REST_ANGLE + (int)lroundf(x * SERVO_LOOK_DEG * SERVO_LOOK_DIR);
+    lookTargetAngle = SERVO_REST_ANGLE + x * SERVO_LOOK_DEG * SERVO_LOOK_DIR;
     lookWanted = true;
 }
 
@@ -210,10 +237,10 @@ void servo_tick()
             {
             case PetKind::RAISED_BROW:
             case PetKind::SORRY: // a slight tilt of the head, held while the face does its thing
-                petMotion = {SERVO_REST_ANGLE + SERVO_TILT_DEG, 260, 900, 320};
+                petMotion = {SERVO_REST_ANGLE + SERVO_TILT_DEG, 480, 900, 520};
                 break;
             case PetKind::MORNING: // stretch: slowly up, hold, slowly back
-                petMotion = {SERVO_PET_ANGLE, 700, 300, 700};
+                petMotion = {SERVO_PET_ANGLE, 950, 300, 950};
                 break;
             default: // the classic wiggle
                 petMotion = {SERVO_PET_ANGLE, WIGGLE_LEG_MS, 0, WIGGLE_LEG_MS};
@@ -256,20 +283,21 @@ void servo_tick()
     }
     else if (mood == Mood::PET_PURR)
     {
+        // a gentle tremble around rest: every leg is an eased move (no jumps)
         if (animState != ServoAnim::PET_PURR)
         {
-            moveActive = false;
             animState = ServoAnim::PET_PURR;
             animStepStartMs = now;
             purrUp = true;
-            servoMove(SERVO_REST_ANGLE + PET_PURR_SERVO_DEG);
+            moveStart(SERVO_REST_ANGLE + PET_PURR_SERVO_DEG, PURR_LEG_MS, now);
         }
         else if ((now - animStepStartMs) > PURR_LEG_MS)
         {
             animStepStartMs = now;
             purrUp = !purrUp;
-            servoMove(SERVO_REST_ANGLE + (purrUp ? PET_PURR_SERVO_DEG : -PET_PURR_SERVO_DEG));
+            moveStart(SERVO_REST_ANGLE + (purrUp ? PET_PURR_SERVO_DEG : -PET_PURR_SERVO_DEG), PURR_LEG_MS, now);
         }
+        moveStep(now);
     }
     else if (mood == Mood::ALARM_ALERT)
     {
