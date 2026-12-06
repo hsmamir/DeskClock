@@ -574,8 +574,8 @@ namespace disp
                     g.fillRoundRect(x, y, tw, th, r, fill);
 
                 const int16_t iy = y + u(12), ty = y + u(26);
-                const uint16_t ic = sel ? white : dim;                                // icons
-                const uint16_t txt = ed ? C_AMBER : (sel ? white : dim);              // values
+                const uint16_t ic = sel ? white : dim;                   // icons
+                const uint16_t txt = ed ? C_AMBER : (sel ? white : dim); // values
                 switch ((MenuItem)i)
                 {
                 case MenuItem::ALARM_ON:
@@ -669,8 +669,19 @@ namespace disp
     void drawMenuScreenL(uint32_t now)
     {
         MenuView v;
-        if (!quickmenu_get(v))
-            return; // closing: the next tick shows the home page again
+        const bool openNow = quickmenu_get(v);
+        {
+            // DEBUG (shade does not appear): what the draw function sees, at most twice a second
+            static uint32_t lastLogMs = 0;
+            if ((uint32_t)(now - lastLogMs) >= 500)
+            {
+                lastLogMs = now;
+                Serial.printf("Shade: draw call open=%d drawn=%d settled=%d faceCv.ok=%d W=%d H=%d panelH=%d\n", (int)openNow,
+                              (int)s_drawn, (int)s_settled, (int)faceCv.ok, (int)W, (int)H, (int)panelH());
+            }
+        }
+        if (!openNow)
+            return;   // closing: the next tick shows the home page again
         if (!s_drawn) // the shade has just been opened
         {
             s_openMs = now ? now : 1;
@@ -703,6 +714,7 @@ namespace disp
         TFT_eSPI &g = faceCv.begin();
         drawShade(g, v, yOff);
         faceCv.endAt(0);
+        Serial.printf("Shade: frame pushed (p=%.2f yOff=%d)\n", (double)p, (int)yOff); // DEBUG
     }
 } // namespace disp
 #endif

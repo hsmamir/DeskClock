@@ -457,6 +457,15 @@ void display_tick()
             drawMenuScreenL(now);
             return;
         }
+        if (mode == DisplayMode::MENU) // DEBUG: the menu is open but an alarm keeps it from being drawn
+        {
+            static uint32_t lastAlarmLogMs = 0;
+            if ((uint32_t)(now - lastAlarmLogMs) >= 1000)
+            {
+                lastAlarmLogMs = now;
+                Serial.println("Shade: NOT drawn, mood is ALARM_ALERT");
+            }
+        }
         const bool setupFace = (mode == DisplayMode::SETUP && !alarm && setupShowsFace()); // the Welcome page: the real face, below
         if (mode == DisplayMode::SETUP && !alarm && !setupFace)
         {
