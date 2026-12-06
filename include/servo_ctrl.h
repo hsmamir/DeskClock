@@ -1,5 +1,9 @@
 #pragma once
 
+// Called at the very start of setup(): attaches the servo and drives the zero point immediately, so the servo does not
+// wander while the rest of the boot runs.
+void servo_early_init();
+
 // Attaches the servo and moves it to SERVO_REST_ANGLE.
 void servo_init();
 
