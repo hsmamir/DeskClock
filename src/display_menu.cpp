@@ -8,6 +8,7 @@
 #include "display_style.h"
 #include "display_menu.h"
 #include "quick_menu.h"
+#include "battery.h"
 
 namespace disp
 {
@@ -329,6 +330,17 @@ namespace disp
             g.fillTriangle(cx - u(6.5f), cy - u(1), cx + u(6.5f), cy - u(1), cx, cy + u(6), c);
         }
 
+        // The battery symbol of the status strip: outline + nub + a bar for the charge (cx = left edge, cy = middle).
+        void iconBatteryStrip(TFT_eSPI &g, int16_t x, int16_t cy, int16_t w, int16_t h, int pct, uint16_t c)
+        {
+            const int16_t y = cy - h / 2;
+            g.drawRoundRect(x, y, w, h, 2, c);
+            g.fillRect(x + w, cy - h / 4, imax(2, w / 7), imax(2, h / 2), c);
+            const int16_t iw = (int16_t)(((w - 4) * (pct < 0 ? 0 : (pct > 100 ? 100 : pct))) / 100);
+            if (iw > 0)
+                g.fillRect(x + 2, y + 2, iw, h - 4, c);
+        }
+
         void iconDigits(TFT_eSPI &g, int16_t cx, int16_t cy, uint16_t c) // clock style
         {
             g.drawRoundRect(cx - u(7), cy - u(5), u(15), u(11), u(2), c);
@@ -526,7 +538,21 @@ namespace disp
                     strcpy(tb, "--:--");
                 glowText(g, PageSm18, PAGESM18_CAPH, tb, side + u(1), sy, L_BASELINE, accent, white);
 
-                // right side, from the edge inwards: WiFi bars, then the alarm pill
+                // right side, from the edge inwards: battery (symbol + percent), WiFi bars, then the alarm pill
+                int16_t rightEdge = W - side;
+                if (battery_present())
+                {
+                    const int pct = battery_percent();
+                    const int lvl = battery_level(); // 1 good, 2 low (<= 20 %), 3 critical (<= 10 %)
+                    const uint16_t bc = lvl == 3 ? C_RED : (lvl == 2 ? C_AMBER : lav);
+                    char pb[8];
+                    snprintf(pb, sizeof(pb), "%d%%", pct);
+                    const int16_t pw2 = smoothWidth(g, capFont(), pb);
+                    const int16_t bw = u(14), bh = u(8);
+                    smoothText(g, capFont(), capFontH(), pb, rightEdge - pw2, sy, L_BASELINE, bc, C_BG);
+                    iconBatteryStrip(g, rightEdge - pw2 - u(3) - bw - imax(2, bw / 7), sy, bw, bh, pct, bc);
+                    rightEdge -= pw2 + u(3) + bw + imax(2, bw / 7) + u(6);
+                }
                 const bool wifiOk = (WiFi.status() == WL_CONNECTED);
                 int bars = 0;
                 if (wifiOk)
@@ -534,7 +560,7 @@ namespace disp
                     const int rssi = WiFi.RSSI();
                     bars = rssi > -55 ? 4 : (rssi > -65 ? 3 : (rssi > -75 ? 2 : 1));
                 }
-                const int16_t wx = W - side - u(11);
+                const int16_t wx = rightEdge - u(11);
                 wifiBars(g, wx, sy + u(4), wifiOk, bars);
 
                 if (v.alarmOn)
@@ -700,7 +726,8 @@ namespace disp
         const bool have = getLocalTime(&ti, 0) && ti.tm_year >= 120;
         const uint32_t minuteKey = have ? (uint32_t)(ti.tm_hour * 60 + ti.tm_min + 1) : 0u;
         const uint32_t sig = v.seq * 2654435761u ^ ((uint32_t)C_BG << 16) ^ (uint32_t)C_ACCENT ^ ((uint32_t)v.clockStyle << 8) ^
-                             (minuteKey * 7919u) ^ (WiFi.status() == WL_CONNECTED ? 0x5A5A0000u : 0u);
+                             (minuteKey * 7919u) ^ (WiFi.status() == WL_CONNECTED ? 0x5A5A0000u : 0u) ^
+                             (battery_present() ? (uint32_t)(battery_percent() + 1) * 40503u : 0u); // redraw when the % changes
         if (s_drawn && s_settled && !animating && sig == s_sig)
             return;
         s_drawn = true;

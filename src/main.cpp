@@ -8,6 +8,7 @@
 #include "display.h"
 #include "touch.h"
 #include "servo_ctrl.h"
+#include "battery.h"
 #include "time_sync.h"
 #include "weather.h"
 #include "audio.h"
@@ -163,6 +164,19 @@ static void servoTask(void *pvParameters)
     }
 }
 
+// Battery voltage (divider on BATTERY_ADC_PIN, see battery.h): a reading every BATTERY_TICK_S seconds, about 5 ms of
+// work each. 4096: Serial.printf with floats, and the low-battery reaction reaches the pet / state code.
+static void batteryTask(void *pvParameters)
+{
+    battery_init();
+    const TickType_t tickDelay = pdMS_TO_TICKS(BATTERY_TICK_S * 1000);
+    for (;;)
+    {
+        vTaskDelay(tickDelay);
+        battery_tick();
+    }
+}
+
 static void timeTask(void *pvParameters)
 {
     time_sync_init();
@@ -290,6 +304,7 @@ void setup()
     startTask(weatherTask, "weather", 10240, 1, 0);
     startTask(webTask, "web", 8192, 1, 0);
     startTask(otaTask, "ota", 6144, 1, 0);
+    startTask(batteryTask, "battery", 4096, 1, 0);
     startTask(ledTask, "led", 3072, 4, 1); // above display / touch: the tick takes microseconds, but at priority 1 a busy display starved it
 }
 

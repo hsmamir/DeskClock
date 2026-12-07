@@ -63,5 +63,10 @@ const char *ui_clock_style_name(ClockStyle s)
     }
 }
 
+static volatile uint8_t s_diagPage = 0;
+uint8_t ui_diag_page() { return s_diagPage; }
+void ui_diag_page_toggle() { s_diagPage = s_diagPage ? 0 : 1; }
+void ui_diag_page_reset() { s_diagPage = 0; }
+
 bool ui_home_is_clock() { return s_homeClock; }
 void ui_set_home_clock(bool c) { s_homeClock = c; }

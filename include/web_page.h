@@ -342,6 +342,24 @@ dialog .foot{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding-top:12px
 
 <!-- ============ سیستم ============ -->
 <section class="page" id="p-sys" hidden>
+<div class="card" id="cBat">
+<h2><svg class="ic"><use href="#i-cpu"/></svg>باتری</h2>
+<div class="stats">
+<div class="stat" id="batPctBox"><b id="batPct">–</b><small>درصد شارژ</small></div>
+<div class="stat"><b id="batPack" style="font-size:1.15rem;padding:3px 0">–</b><small>ولتاژ کل باتری</small></div>
+<div class="stat"><b id="batCell" style="font-size:1.15rem;padding:3px 0">–</b><small>ولتاژ هر سلول</small></div>
+</div>
+<div class="bar"><i id="batBar"></i></div>
+<div class="stats">
+<div class="stat"><b id="batNow" style="font-size:1.15rem;padding:3px 0">–</b><small>ولتاژ لحظه‌ای</small></div>
+<div class="stat"><b id="batMin" style="font-size:1.15rem;padding:3px 0">–</b><small>کمترین از روشن‌شدن</small></div>
+<div class="stat"><b id="batMax" style="font-size:1.15rem;padding:3px 0">–</b><small>بیشترین از روشن‌شدن</small></div>
+</div>
+<p class="hint" id="batTxt"></p>
+<details><summary>جریان لحظه‌ای و درصد باتری</summary>
+<p class="hint">ولتاژ با یک تقسیم‌کننده‌ی مقاومتی اندازه‌گرفته می‌شود و درصد از روی منحنی استاندارد باتری لیتیومی تخمین زده می‌شود؛ زیر بار یا هنگام شارژ کمی تغییر می‌کند. جریان لحظه‌ای با تقسیم‌کننده‌ی ولتاژ قابل اندازه‌گیری نیست و به ماژول سنسور جریان (مثل INA219) نیاز دارد. در ۲۰٪ ربات خمیازه می‌کشد و خسته می‌شود، در ۱۰٪ چشم‌هایش تقریباً بسته می‌شود.</p></details>
+</div>
+
 <div class="card" id="updSec">
 <h2><svg class="ic"><use href="#i-down"/></svg>به‌روزرسانی نرم‌افزار</h2>
 <div class="row"><span class="mut">نسخه‌ی فعلی</span><span><b id="uVer" dir="ltr">—</b> <span class="mut sm" id="uVar" dir="ltr"></span></span></div>
@@ -538,7 +556,7 @@ function go(t){
  if(t==='home')petStats().catch(()=>{});
  else if(t==='rem')rLoad().catch(()=>{});
  else if(t==='set')ledLoad().catch(()=>{});
- else if(t==='sys'){updateState();bootLog();}
+ else if(t==='sys'){updateState();bootLog();battery();}
 }
 addEventListener('hashchange',()=>go(location.hash.slice(1)));
 
@@ -751,6 +769,26 @@ async function uPost(path,body){
  updateState();
 }
 function fmtUp(s){const d=Math.floor(s/86400),hr=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);return d?d+' روز '+hr+' ساعت':hr?hr+' ساعت '+m+' دقیقه':m+' دقیقه';}
+const BATLV={1:'باتری خوب است',2:'باتری کم است — ربات خسته شده؛ وقت شارژ است',3:'باتری تقریباً خالی است! همین حالا شارژ کنید'};
+async function battery(){
+ try{
+  const j=await api('/api/battery');
+  const bar=$('batBar');
+  if(!j.present){
+   ['batPct','batPack','batCell','batNow','batMin','batMax'].forEach(k=>{$(k).textContent='–';});
+   bar.style.width='0';$('batPctBox').classList.remove('bad');
+   $('batTxt').textContent='باتری وصل نیست (یا تقسیم‌کننده‌ی ولتاژ وصل نشده)';return;
+  }
+  const f=v=>v>0?v.toFixed(2)+' V':'–';
+  $('batPct').textContent=j.percent+'٪';
+  $('batPack').textContent=f(j.packV);$('batCell').textContent=f(j.cellV);$('batNow').textContent=f(j.nowV);
+  $('batMin').textContent=f(j.minV);$('batMax').textContent=f(j.maxV);
+  bar.style.width=j.percent+'%';
+  bar.style.background=j.level===3?'var(--err)':(j.level===2?'#e69b00':'');
+  $('batPctBox').classList.toggle('bad',j.level>=2);
+  $('batTxt').textContent=(BATLV[j.level]||'')+' (باتری '+j.cells+' سلولی)';
+ }catch(e){$('batTxt').textContent='ارتباط با ساعت برقرار نشد';}
+}
 async function bootLog(){
  try{
   const j=await api('/api/bootlog');
@@ -787,6 +825,7 @@ async function bootLog(){
  $('qOcc').onclick=()=>{go('set');$('cOcc').scrollIntoView({block:'start'});};
  $('findBtn').onclick=find;$('q').onkeydown=e=>{if(e.key==='Enter')find();};
 
+ setInterval(()=>{if(!$('p-sys').hidden)battery();},5000);
  $('rAdd').onclick=()=>rOpen(null);
  $('rClose').onclick=()=>$('sheet').close();
  $('sheet').addEventListener('click',e=>{if(e.target===$('sheet'))$('sheet').close();});

@@ -7,6 +7,8 @@
 #include "boot_log.h"
 #include "version.h"
 #include "update_check.h"
+#include "battery.h"
+#include "ui_state.h"
 
 namespace disp
 {
@@ -366,8 +368,158 @@ namespace disp
         inline int16_t signalBarsWidth() { return 4 * imax(2, u(3)) + 3 * imax(1, u(1)); }
     } // namespace
 
+    // ---- page 2 of the diagnostics (a turn of the knob flips to it): the battery ----
+    //   header:  battery symbol | "Battery" | percent on the right      divider
+    //   a neon bar with the charge
+    //   3 x 2 cells:  Pack | Cell        (voltage of the whole pack / of one cell, smoothed)
+    //                 Now  | Status      (the last single reading, not smoothed / Good - Low - Critical)
+    //                 Min  | Max         (lowest / highest since boot)
+    // The momentary CURRENT cannot be measured with a voltage divider: that needs a current sensor (INA219 / INA226).
+    static void drawBatteryDiagL(uint32_t now, bool pageChanged)
+    {
+        static uint32_t s_sig = 0, s_lastCall = 0, s_lastPush = 0;
+        const bool present = battery_present();
+        const int pct = battery_percent();
+        const int lvl = battery_level(); // 0 none, 1 good, 2 low, 3 critical
+        const float vPack = battery_voltage(), vCell = battery_cell_voltage(), vNow = battery_voltage_now();
+        const float vMin = battery_min_voltage(), vMax = battery_max_voltage();
+
+        const bool away = (uint32_t)(now - s_lastCall) > 700 || pageChanged;
+        s_lastCall = now;
+        const int32_t sv[8] = {present ? 1 : 0, pct, lvl, (int32_t)(vPack * 100.0f), (int32_t)(vNow * 100.0f),
+                               (int32_t)(vMin * 100.0f), (int32_t)(vMax * 100.0f), (int32_t)C_BG ^ (int32_t)C_ACCENT};
+        const uint32_t sig = fnv(2166136261u, sv, sizeof(sv));
+        if (!away && sig == s_sig && (uint32_t)(now - s_lastPush) < 10000)
+            return;
+        s_sig = sig;
+        s_lastPush = now;
+
+        TFT_eSPI &g = faceCv.begin();
+        g.fillRect(0, 0, W, H, C_BG);
+
+        const uint16_t white = neonCore(C_ACCENT, 0.9f);
+        const uint16_t lvlCol = !present ? C_SOFT : (lvl == 3 ? C_RED : (lvl == 2 ? C_AMBER : C_OK));
+        const int16_t hdrCy = u(11);
+
+        // shapes: battery symbol, divider, charge bar, status dots and pills
+        {
+            const int16_t bw = u(18), bh = u(10), bx = u(8), by = hdrCy - bh / 2;
+            g.drawRoundRect(bx, by, bw, bh, 2, lvlCol);
+            g.fillRect(bx + bw, hdrCy - bh / 4, imax(2, bw / 8), imax(2, bh / 2), lvlCol);
+            const int16_t iw = present ? (int16_t)((bw - 4) * (pct < 0 ? 0 : pct) / 100) : 0;
+            if (iw > 0)
+                g.fillRect(bx + 2, by + 2, iw, bh - 4, lvlCol);
+        }
+        drawDivider(g, u(8), W - u(8), u(23));
+        if (present)
+            drawNeonBar(g, u(8), u(27), W - 2 * u(8), imax(3, u(4)), pct / 100.0f, lvlCol, false);
+
+        char bPack[12], bCell[12], bNow[12], bMin[12], bMax[12];
+        auto fmtV = [](char *b, size_t n, float v, bool ok)
+        {
+            if (ok && v > 0.0f)
+                snprintf(b, n, "%.2f V", (double)v);
+            else
+                snprintf(b, n, "--");
+        };
+        fmtV(bPack, sizeof(bPack), vPack, present);
+        fmtV(bCell, sizeof(bCell), vCell, present);
+        fmtV(bNow, sizeof(bNow), vNow, present);
+        fmtV(bMin, sizeof(bMin), vMin, present);
+        fmtV(bMax, sizeof(bMax), vMax, present);
+        const char *status = !present ? "None" : (lvl == 3 ? "Critical" : (lvl == 2 ? "Low" : "Good"));
+        const Lvl stLv = !present ? LV_NONE : (lvl == 3 ? LV_BAD : (lvl == 2 ? LV_WARN : LV_OK));
+
+        struct Cell
+        {
+            const char *label;
+            const char *value;
+            Lvl lvl;
+            uint16_t valCol;
+        };
+        const Cell cells[6] = {
+            {"Pack", bPack, LV_NONE, white},
+            {"Cell", bCell, LV_NONE, white},
+            {"Now", bNow, LV_NONE, white},
+            {"Status", status, stLv, stLv == LV_NONE ? C_SOFT : (stLv == LV_OK ? white : lvlCol)},
+            {"Min", bMin, LV_NONE, white},
+            {"Max", bMax, LV_NONE, white},
+        };
+        const int16_t pillW = W / 2 - u(5), pillR = u(6);
+        const int16_t pillX[2] = {u(3), (int16_t)(W / 2 + u(2))};
+        const int16_t textX[2] = {u(8), (int16_t)(W / 2 + u(7))};
+        // More air between a caption and its value than on the system page (it has fewer rows): caption 15 px above the value
+        const int16_t y0 = u(38), pitch = u(30);
+        auto capCy = [&](int row) -> int16_t
+        { return (int16_t)(y0 + row * pitch + u(3)); };
+        auto valCy = [&](int row) -> int16_t
+        { return (int16_t)(y0 + row * pitch + u(18)); };
+        auto cellBg = [&](const Cell &c) -> uint16_t
+        { return (c.lvl == LV_WARN || c.lvl == LV_BAD) ? tint(lvlColor(c.lvl), 0.16f) : C_BG; };
+
+        for (int i = 0; i < 6; i++)
+        {
+            const int col = i & 1, row = i >> 1;
+            const Cell &c = cells[i];
+            if (c.lvl == LV_WARN || c.lvl == LV_BAD)
+                g.fillRoundRect(pillX[col], y0 + row * pitch - u(3), pillW, u(29), pillR, cellBg(c));
+            const uint16_t dc = lvlColor(c.lvl);
+            const int16_t dr = imax(2, u(2)), dx = textX[col] + dr, dy = capCy(row);
+            g.fillCircle(dx, dy, dr + 1, tint(dc, 0.25f)); // halo
+            g.fillCircle(dx, dy, dr, dc);
+        }
+
+        // text, big font: the title, the percentage and the values
+        g.loadFont(PageSm18);
+        g.setTextDatum(L_BASELINE);
+        g.setTextColor(white, C_BG);
+        g.drawString("Battery", u(8) + u(18) + u(8), hdrCy + PAGESM18_CAPH / 2);
+        {
+            char pb[12];
+            if (present)
+                snprintf(pb, sizeof(pb), "%d%%", pct);
+            else
+                snprintf(pb, sizeof(pb), "--");
+            g.setTextDatum(R_BASELINE);
+            g.setTextColor(lvlCol, C_BG);
+            g.drawString(pb, W - u(8), hdrCy + PAGESM18_CAPH / 2);
+            g.setTextDatum(L_BASELINE);
+        }
+        for (int i = 0; i < 6; i++)
+        {
+            const int col = i & 1, row = i >> 1;
+            const Cell &c = cells[i];
+            g.setTextColor(c.valCol, cellBg(c));
+            g.drawString(c.value, textX[col], valCy(row) + PAGESM18_CAPH / 2);
+        }
+        g.unloadFont();
+
+        // text, small font: the captions
+        g.loadFont(capFont());
+        g.setTextDatum(L_BASELINE);
+        const int16_t ch = capFontH();
+        for (int i = 0; i < 6; i++)
+        {
+            const int col = i & 1, row = i >> 1;
+            g.setTextColor(C_SOFT, cellBg(cells[i]));
+            g.drawString(cells[i].label, textX[col] + u(8), capCy(row) + ch / 2);
+        }
+        g.unloadFont();
+
+        faceCv.endAt(0);
+    }
+
     void drawDiagScreenL(uint32_t now)
     {
+        static uint8_t s_lastPage = 255;
+        const uint8_t page = ui_diag_page();
+        const bool pageChanged = page != s_lastPage; // the other page's pixels are on the canvas: draw again
+        s_lastPage = page;
+        if (page == 1) // the battery page
+        {
+            drawBatteryDiagL(now, pageChanged);
+            return;
+        }
         static uint32_t s_sig = 0, s_lastCall = 0, s_lastPush = 0;
 
         DiagData d;
@@ -375,7 +527,7 @@ namespace disp
 
         // Nothing shown has changed -> keep the pixels that are already on the screen. "Away" = this page was not
         // asked for in the last 700 ms (it is asked for every 500 ms while it is up), then the canvas holds another page.
-        const bool away = (uint32_t)(now - s_lastCall) > 700;
+        const bool away = (uint32_t)(now - s_lastCall) > 700 || pageChanged;
         s_lastCall = now;
         const uint32_t sig = diagSignature(d);
         if (!away && sig == s_sig && (uint32_t)(now - s_lastPush) < 10000)

@@ -80,6 +80,7 @@ namespace disp
             case PetKind::ANNOYED:
                 return Emo::ANGER;
             case PetKind::SLEEPY:
+            case PetKind::LOW_BATTERY: // tired: the same washed-out, dark colour as the sleepy face
                 return Emo::SLEEPY;
             case PetKind::COLD:
                 return Emo::COLD;

@@ -274,6 +274,10 @@ void servo_tick()
                 petMotion = {SERVO_REST_ANGLE + SERVO_TILT_DEG, (uint16_t)(260 * SERVO_SLOW_FACTOR), 900,
                              (uint16_t)(320 * SERVO_SLOW_FACTOR)};
                 break;
+            case PetKind::LOW_BATTERY: // tired: the head sinks slowly, stays down, and comes back up even more slowly
+                petMotion = {SERVO_REST_ANGLE + SERVO_TILT_DEG, (uint16_t)(900 * SERVO_SLOW_FACTOR), 2300,
+                             (uint16_t)(1100 * SERVO_SLOW_FACTOR)};
+                break;
             case PetKind::MORNING: // stretch: slowly up, hold, slowly back
                 petMotion = {SERVO_PET_ANGLE, (uint16_t)(700 * SERVO_SLOW_FACTOR), 300, (uint16_t)(700 * SERVO_SLOW_FACTOR)};
                 break;

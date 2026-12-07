@@ -3,6 +3,7 @@
 #include "display_character.h"
 #include "weather_mood.h"
 #include "display_wx.h"
+#include "battery.h"
 
 namespace disp
 {
@@ -183,6 +184,7 @@ namespace disp
         case PetKind::RARE_WINK:
         case PetKind::RARE_SURPRISE:
         case PetKind::SORRY:
+        case PetKind::LOW_BATTERY:
             return true;
         default:
             return false;
@@ -193,6 +195,18 @@ namespace disp
     // before drawPetFace(). The pet's hot / cold faces use the same grading and the same burst shiver as the idle ones.
     static float petTempK = 1.0f;
     static float coldShiverEnv(uint32_t now, bool active); // below, with the idle cold face
+
+    // A small battery symbol (outline, a nub on the right, a bar inside that shows how full it is). fill 0..1.
+    static void drawBatteryGlyph(TFT_eSPI &g, int16_t cx, int16_t cy, int16_t w, int16_t h, float fill, uint16_t col)
+    {
+        const int16_t x = cx - w / 2, y = cy - h / 2;
+        g.drawRoundRect(x, y, w, h, 2, col);
+        g.drawRoundRect(x + 1, y + 1, w - 2, h - 2, 1, dimColor(col, 120));
+        g.fillRect(x + w, cy - h / 4, imax(2, w / 9), imax(2, h / 2), col); // the nub
+        const int16_t iw = (int16_t)((w - 6) * clamp01(fill));
+        if (iw > 0)
+            g.fillRect(x + 3, y + 3, iw, h - 6, col);
+    }
 
     // pop 0..1(+overshoot): how far the decorative glyphs (heart / spiral / arch eyes) have grown.
     static void drawPetFace(TFT_eSPI &g, uint32_t now, bool purr, bool sleepy, int16_t cy, int16_t lcx,
@@ -333,6 +347,56 @@ namespace disp
             }
             break;
 
+        case PetKind::LOW_BATTERY:
+        {
+            // "I'm running out of energy": a long yawn, then tired droopy eyes that sink a little more every moment,
+            // a battery symbol that drains and blinks above them, a sweat drop. At the critical level (10 %) the eyes
+            // are nearly shut, the symbol is red and the Zs of a sleepy face float up: he is about to fall asleep.
+            const bool crit = battery_critical();
+            const uint32_t yawnMs = 1700;
+            const int16_t iy = imax(u(9), (int16_t)(cy - R - u(11))); // the symbol sits above the eyes
+            if (age < yawnMs) // the yawn (the same one as the good-morning face, a bit slower)
+            {
+                float env = sinf(clamp01(age / (float)yawnMs) * (float)M_PI);
+                float open = 1.0f - 0.92f * env;
+                drawEye(g, lcx, cy, eyeW, eyeH, open, 0, BROW_NONE, -1, C_EYE_TOP, C_EYE_BOT, true);
+                drawEye(g, rcx, cy, eyeW, eyeH, open, 0, BROW_NONE, 1, C_EYE_TOP, C_EYE_BOT, true);
+                int16_t my = cy + mouthDyFor(R);
+                int16_t rx = u(2) + (int16_t)(u(7) * env), ry = u(2) + (int16_t)(u(6) * env);
+                g.fillEllipse(W / 2, my, rx, ry, dimColor(C_HEART, 200));
+                if (rx > 3 && ry > 3)
+                    g.fillEllipse(W / 2, my, rx - 2, ry - 2, rgb(40, 6, 22));
+            }
+            else // tired eyes
+            {
+                const uint32_t t = age - yawnMs;
+                const float sink = clamp01(t / 1400.0f);                          // they sink during the first 1.4 s
+                const float open = (crit ? 0.46f : 0.70f) - (crit ? 0.30f : 0.22f) * sink; // 0.70 -> 0.48 (crit 0.46 -> 0.16)
+                const int16_t sway = (int16_t)(sinf(t / 650.0f) * u(1.5f));        // a slow, sleepy sway
+                const int16_t dy = (int16_t)(sink * u(2));                         // and the head sags a little
+                uint16_t top = mixColor(C_EYE_TOP, C_AMBER, crit ? 0.0f : 0.12f);
+                uint16_t bot = mixColor(C_EYE_BOT, C_AMBER, crit ? 0.0f : 0.12f);
+                drawEye(g, lcx + sway, cy + dy, eyeW, eyeH, open, 0, BROW_SAD, -1, top, bot, true);
+                drawEye(g, rcx + sway, cy + dy, eyeW, eyeH, open, 0, BROW_SAD, 1, top, bot, true);
+
+                // the battery symbol: drains from ~22 % to ~6 % and starts over; blinks (red) when critical
+                const float cyc = (t % 2400) / 2400.0f;
+                const float fill = crit ? 0.10f * (1.0f - cyc) + 0.04f : 0.24f * (1.0f - 0.75f * cyc);
+                const bool blinkOff = crit && ((t / 350) & 1);
+                const uint16_t bc = crit ? C_RED : C_AMBER;
+                if (!blinkOff)
+                    drawBatteryGlyph(g, W / 2 - u(2), iy, u(24), u(12), fill, bc);
+
+                // a sweat drop slides down by the left eye
+                float pd = (t % 1800) / 1800.0f;
+                drawDrop(g, lcx - eyeW / 2 - u(9), (int16_t)(cy - R + pd * R * 2.2f), imax(2, u(3)),
+                         tint(dropCol, (255 - pd * 140) / 255.0f));
+                if (crit)
+                    drawSleepZ(g, now, cy, R); // the Zs of a sleepy face
+            }
+            break;
+        }
+
         case PetKind::RARE_WINK:
             drawEye(g, lcx, cy, eyeW, eyeH, 1.0f, 0, BROW_NONE, -1, C_EYE_TOP, C_EYE_BOT, true);
             drawHappyEye(g, rcx, cy, Re); // winking eye
@@ -452,6 +516,7 @@ namespace disp
             return age < 800 ? MouthKind::OPEN_O : MouthKind::SMILE;
         case PetKind::DIZZY:
         case PetKind::ANNOYED:
+        case PetKind::LOW_BATTERY: // the yawn draws its own mouth, then no smile: he is too tired
             return MouthKind::NONE;
         default: // HAPPY, RARE_WINK, HOT, COLD
             return MouthKind::SMILE;

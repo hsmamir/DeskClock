@@ -8,6 +8,7 @@
 #include "sun.h"
 #include "config.h"
 #include "weather_mood.h"
+#include "battery.h"
 
 static const char *NVS_NS = "pet";
 
@@ -170,6 +171,8 @@ uint32_t pet_hold_ms(PetKind kind)
         return 2200;
     case PetKind::SORRY:
         return 2800;
+    case PetKind::LOW_BATTERY:
+        return battery_critical() ? 6500 : 5200; // yawn, then tired eyes; the critical one lasts longer and falls asleep
     case PetKind::HAPPY:
     default:
         return 2000;

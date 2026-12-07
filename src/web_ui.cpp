@@ -14,6 +14,7 @@
 #include "occasion.h"
 #include "boot_log.h"
 #include "pet.h"
+#include "battery.h"
 #include "weather.h"
 #include "reminders.h"
 #include "rgb_led.h"
@@ -363,6 +364,25 @@ static void handleGetPet()
     d["bond"] = pb.value / 10;      // percent, 0-100
     d["bondLevel"] = (int)pb.level; // 0 lonely, 1 friendly, 2 fond, 3 devoted
     d["bondOn"] = pb.enabled;
+    sendJson(200, d);
+}
+
+// ---- Battery (battery.cpp): GET /api/battery, polled by the System page ----
+static float round2(float v) { return roundf(v * 100.0f) / 100.0f; }
+static void handleGetBattery()
+{
+    if (!authorized())
+        return;
+    JsonDocument d;
+    d["present"] = battery_present();
+    d["percent"] = battery_percent(); // -1 = no battery
+    d["level"] = battery_level();     // 0 none, 1 good, 2 low (<= 20 %), 3 critical (<= 10 %)
+    d["cells"] = battery_cells();
+    d["packV"] = round2(battery_voltage());
+    d["cellV"] = round2(battery_cell_voltage());
+    d["nowV"] = round2(battery_voltage_now());
+    d["minV"] = round2(battery_min_voltage());
+    d["maxV"] = round2(battery_max_voltage());
     sendJson(200, d);
 }
 
@@ -729,6 +749,7 @@ static void startServer()
     server.on("/api/alarm", HTTP_GET, handleGetAlarm);
     server.on("/api/bootlog", HTTP_GET, handleGetBootLog);
     server.on("/api/pet", HTTP_GET, handleGetPet);
+    server.on("/api/battery", HTTP_GET, handleGetBattery);
     server.on("/api/alarm/test", HTTP_POST, handleAlarmTest);
     server.on("/api/alarm/snooze", HTTP_POST, handleAlarmSnooze);
     server.on("/api/alarm/dismiss", HTTP_POST, handleAlarmDismiss);

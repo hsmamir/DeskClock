@@ -299,7 +299,7 @@ static bool handlePad()
 
 // Turn: Clock -> Date -> Weather -> Clock (clockwise) and the same way back (counter-clockwise).
 // Diagnostics and the quick menu are not part of the cycle (see toggleDiagPage / quick_menu.h); turning while on
-// the diagnostics page goes back to the clock (while the menu is open a turn drives the menu instead).
+// the diagnostics page flips between its two pages, system / battery (while the menu is open a turn drives the menu instead).
 //
 // The Weather page is ONE scrollable page: while it has something to scroll (the forecast below "now") a turn scrolls it
 // (WX_SCROLL_STEPS_TOTAL clicks from top to bottom: WEATHER_SCROLL_STEPS per screen, weather_extras.h) instead of changing pages. A turn at the top / bottom edge moves on to
@@ -335,7 +335,13 @@ static void turnPages(int steps, uint32_t now)
         // (Now / Next days / Air quality, g_state.weatherScrollStep = the view): a turn steps to the next view, and at the
         // last one (after WEATHER_SCROLL_EDGE_PAUSE_MS without turning) on to the next page. After DISPLAY_RETURN_MS
         // without input autoReturnToClock() brings Date / Weather back home.
-        const bool leaving = g_state.displayMode == DisplayMode::DIAG || g_state.displayMode == DisplayMode::MENU;
+        if (g_state.displayMode == DisplayMode::DIAG)
+        {
+            ui_diag_page_toggle(); // a turn flips between the system page and the battery page (push / hold = leave)
+            xSemaphoreGive(g_stateMutex);
+            return;
+        }
+        const bool leaving = g_state.displayMode == DisplayMode::MENU;
         if (leaving)
         {
             g_state.displayMode = DisplayMode::CLOCK;
@@ -463,7 +469,11 @@ static void toggleDiagPage()
 {
     xSemaphoreTake(g_stateMutex, portMAX_DELAY);
     if (g_state.displayMode != DisplayMode::MENU) // inside the menu a hold leaves the menu (handleKnobButton)
+    {
+        if (g_state.displayMode != DisplayMode::DIAG)
+            ui_diag_page_reset(); // opening: always the system page first
         g_state.displayMode = g_state.displayMode == DisplayMode::DIAG ? DisplayMode::CLOCK : DisplayMode::DIAG;
+    }
     xSemaphoreGive(g_stateMutex);
 }
 

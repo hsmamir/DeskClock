@@ -21,6 +21,11 @@
 #define ROTARY_DT_PIN 27  // KY-040 DT  (B)
 #define ROTARY_SW_PIN 26  // KY-040 SW  (push button, active LOW)
 
+// ---- Battery voltage divider (see battery.h) ----
+// GPIO34 = ADC1 channel 6: input-only (no pull-ups, fine for a divider) and ADC1 keeps working while WiFi is on.
+// Free pins of the same kind: 35, 36, 39.
+#define BATTERY_ADC_PIN 34
+
 // ---- Servo ----
 #define SERVO_PIN 13 // PWM-capable, avoid strapping pins (0,2,5,12,15)
 

@@ -6,6 +6,7 @@
 #include "config.h"
 #include "state.h"
 #include "pet.h"
+#include "battery.h"
 #include "reminders.h"
 #include "sun.h"
 #include "settings.h"
@@ -121,6 +122,8 @@ namespace
             return {60, 170, 255};
         case PetKind::RARE_SURPRISE:
             return {255, 200, 40};
+        case PetKind::LOW_BATTERY:
+            return battery_critical() ? Rgb{255, 15, 0} : Rgb{255, 110, 0}; // amber, red when critical
         default:
             return {255, 40, 120}; // pink
         }

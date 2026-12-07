@@ -19,7 +19,8 @@ enum class PetKind : uint8_t
     RARE_SURPRISE, // rare: surprise, then a big heart pops up
     HOT,           // hot weather: happy + sweat drop
     COLD,          // cold weather: happy + shivering + snowflakes
-    SORRY          // the first touch after sulking: a small apology (chosen by the display, not by pet.cpp)
+    SORRY,         // the first touch after sulking: a small apology (chosen by the display, not by pet.cpp)
+    LOW_BATTERY    // the battery is low (battery.cpp injects it, no tap): a yawn, droopy tired eyes, a battery symbol
 };
 
 struct PetEvent
