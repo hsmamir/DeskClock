@@ -343,7 +343,7 @@ namespace disp
     {
         if (charEyeGeom(side, ex, ey, rx, ry))
             return;
-        ex = W / 2 + side * 28.5f * sc;
+        ex = W / 2 + side * (float)charEyeDx();
         ey = (float)cy;
         rx = eyeW * 0.5f;
         ry = eyeH * 0.5f;

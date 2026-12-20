@@ -520,6 +520,7 @@ namespace disp
     void charSetEyeStyle(CharEyeStyle st) { gStyle = st; }
 
     int16_t charMouthDy() { return (int16_t)(CH_MOUTH_DY * sc + 0.5f); }
+    int16_t charEyeDx() { return (int16_t)(CH_DX * sc + 0.5f); }
 
     namespace
     {

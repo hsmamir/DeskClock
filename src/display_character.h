@@ -38,6 +38,9 @@ namespace disp
     // the last ~100 ms. The yearly occasions (Santa hat, bunny ears ...) use it so a decoration sits on the REAL eye.
     bool charEyeGeom(int8_t side, float &cx, float &cy, float &rx, float &ry);
 
+    // How far each eye centre is from the middle of the screen (px, scaled). Everything that sits on the eyes uses it.
+    int16_t charEyeDx();
+
     // The mouth shapes of the design sheet. All are small and thin.
     enum class CharMouth : uint8_t
     {

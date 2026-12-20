@@ -7,6 +7,7 @@
 // momentUpdate() runs right after personaUpdate(): it only borrows the persona's gaze / lid / digit-flash outputs,
 // the drawing is drawMomentFront() (called right after drawOccasionFront(), over the eyes).
 #include "display_internal.h"
+#include "display_character.h" // charEyeDx(): where the round eyes really are
 #include <string.h>
 
 namespace disp
@@ -43,13 +44,13 @@ namespace disp
         return Moment::NONE;
     }
 
-    // the eyes as drawFace() places them (display_face.cpp)
+    // the eyes as drawFace() places them: round eyes (rx = R, ry = 1.125 R) charEyeDx() left / right of the middle
     static void eyeGeom(uint32_t now, int16_t &R, int16_t &cy, int16_t &lcx, int16_t &rcx)
     {
         R = W / 8;
         cy = (int16_t)(faceH * FACE_CY_FRAC) + occasionEyeDy(now, false);
-        lcx = W / 2 - R * 2;
-        rcx = W / 2 + R * 2;
+        lcx = W / 2 - charEyeDx();
+        rcx = W / 2 + charEyeDx();
     }
 
     void momentUpdate(const struct tm *ti, bool clockPage, bool alarm, bool happy, uint32_t now)
@@ -231,9 +232,10 @@ namespace disp
         const uint32_t DROP = 450, LIFT_AT = 6100, LIFT = 500;
         int16_t R, cy, lcx, rcx;
         eyeGeom(now, R, cy, lcx, rcx);
-        const int16_t lensH = (int16_t)(R * 1.75f);
-        const int16_t lensW = 2 * R + u(6);
-        const int16_t top = cy - R;
+        const int16_t eyeRy = (int16_t)(R * 1.125f); // the eye is 2R wide and 2.25R tall: the lenses cover all of it
+        const int16_t lensH = (int16_t)(2 * eyeRy + u(4));
+        const int16_t lensW = 2 * R + u(8);
+        const int16_t top = cy - eyeRy - u(2);
         const float away = (float)(top + lensH + u(4)); // how far above the card they wait
 
         float off = 0;
