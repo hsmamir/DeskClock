@@ -13,7 +13,7 @@
 // runs right after the background (behind the eyes), drawOccasionFront() after the eyes.
 // The dates are in occasionUpdate(); occasion_preview() (web page) forces one for a short while.
 #include "display_internal.h"
-#include "display_character.h" // charLeftEyeGeom(): where the real eye is
+#include "display_character.h" // charEyeGeom(): where the real eyes are
 #include "display_vazir.h"     // Persian smooth fonts (plaques of the Iranian occasions)
 #include "persian_text.h"      // shaping + right-to-left order for them
 #include "jalali.h"            // Persian calendar
@@ -335,6 +335,68 @@ namespace disp
     }
 
     // =====================================================================
+    //  Decorations that sit on the eyes (hats, ears, cheeks)
+    // =====================================================================
+    // The character's eyes are round and sit close to the middle of the screen (display_character.cpp), so every
+    // decoration is placed on the eye that was really drawn (charEyeGeom); occEye() falls back to the usual place.
+    static void occEye(int8_t side, int16_t cy, int16_t eyeW, int16_t eyeH, float &ex, float &ey, float &rx, float &ry)
+    {
+        if (charEyeGeom(side, ex, ey, rx, ry))
+            return;
+        ex = W / 2 + side * 28.5f * sc;
+        ey = (float)cy;
+        rx = eyeW * 0.5f;
+        ry = eyeH * 0.5f;
+    }
+
+    // Point (x, y) on the eye's outline at angle t from the top (negative = left, positive = right) and the outward
+    // direction (ux, uy) there.
+    static void eyeOutline(float ex, float ey, float rx, float ry, float t, float &x, float &y, float &ux, float &uy)
+    {
+        x = ex + rx * sinf(t);
+        y = ey - ry * cosf(t);
+        float nx = sinf(t) / rx, ny = -cosf(t) / ry, l = sqrtf(nx * nx + ny * ny);
+        ux = nx / l;
+        uy = ny / l;
+    }
+
+    // Hats and ears are curved strips: a spine (quadratic curve) with a width at every point, drawn as quads.
+    struct HatSpine
+    {
+        static constexpr uint8_t SEG = 14;
+        float x[SEG + 1], y[SEG + 1], nx[SEG + 1], ny[SEG + 1], w[SEG + 1];
+    };
+
+    // Fills the spine points and normals (+normal = the right-hand side when walking along the spine; w is set by the caller).
+    static void makeSpine(HatSpine &h, float p0x, float p0y, float p1x, float p1y, float p2x, float p2y)
+    {
+        for (uint8_t i = 0; i <= HatSpine::SEG; i++)
+        {
+            float t = i / (float)HatSpine::SEG, it = 1.0f - t;
+            h.x[i] = it * it * p0x + 2 * it * t * p1x + t * t * p2x;
+            h.y[i] = it * it * p0y + 2 * it * t * p1y + t * t * p2y;
+            float tx = 2 * it * (p1x - p0x) + 2 * t * (p2x - p1x), ty = 2 * it * (p1y - p0y) + 2 * t * (p2y - p1y);
+            float l = sqrtf(tx * tx + ty * ty);
+            if (l < 0.001f)
+                l = 1.0f;
+            h.nx[i] = -ty / l;
+            h.ny[i] = tx / l;
+            h.w[i] = 1.0f;
+        }
+    }
+
+    // A band of the strip between two offsets (a..b, in half-widths) from the spine, between segment i and i+1.
+    static void hatBand(TFT_eSPI &g, const HatSpine &h, uint8_t i, float a, float b, uint16_t c)
+    {
+        int16_t ax = (int16_t)(h.x[i] + h.nx[i] * h.w[i] * a + 0.5f), ay = (int16_t)(h.y[i] + h.ny[i] * h.w[i] * a + 0.5f);
+        int16_t bx = (int16_t)(h.x[i] + h.nx[i] * h.w[i] * b + 0.5f), by = (int16_t)(h.y[i] + h.ny[i] * h.w[i] * b + 0.5f);
+        int16_t cx = (int16_t)(h.x[i + 1] + h.nx[i + 1] * h.w[i + 1] * a + 0.5f), cyy = (int16_t)(h.y[i + 1] + h.ny[i + 1] * h.w[i + 1] * a + 0.5f);
+        int16_t dx = (int16_t)(h.x[i + 1] + h.nx[i + 1] * h.w[i + 1] * b + 0.5f), dy = (int16_t)(h.y[i + 1] + h.ny[i + 1] * h.w[i + 1] * b + 0.5f);
+        g.fillTriangle(ax, ay, bx, by, cx, cyy, c);
+        g.fillTriangle(bx, by, cx, cyy, dx, dy, c);
+    }
+
+    // =====================================================================
     //  Easter
     // =====================================================================
     static void drawEgg(TFT_eSPI &g, int16_t x, int16_t y, int16_t rx, int16_t ry, uint16_t base, uint16_t stripe)
@@ -345,25 +407,44 @@ namespace disp
         g.fillCircle(x + rx / 3, y + ry / 2, imax(1, rx / 5), stripe);
     }
 
-    static void fgEaster(TFT_eSPI &g, uint32_t now, int16_t cy, int16_t eyeW, int16_t eyeH, int16_t lcx, int16_t rcx)
+    // A bunny ear growing out of the upper-outer part of an eye (side -1 = left eye, +1 = right eye): the ears lean
+    // away from each other in a V. twitch 0..1 = the quick flick of the right ear (it leans out and shortens).
+    static void drawBunnyEar(TFT_eSPI &g, float ex, float ey, float rx, float ry, int8_t side, float twitch)
     {
-        // bunny ears above the eyes; the right one twitches for half a second every 7 s
-        int16_t eyeTop = cy - eyeH / 2;
-        for (int side = -1; side <= 1; side += 2)
+        const uint16_t cOut = rgb(168, 160, 200), cFur = rgb(247, 245, 252), cFurShade = rgb(222, 217, 238), cInner = rgb(255, 160, 190);
+        float x, y, ux, uy;
+        eyeOutline(ex, ey, rx, ry, side * 0.34f, x, y, ux, uy);
+        const float len = u(19) - twitch * u(3), lean = side * (u(4) + twitch * u(5));
+        const float p0x = x - ux * u(2.5f), p0y = y - uy * u(2.5f);
+        const float p1x = x + ux * len * 0.5f + lean * 0.3f, p1y = fmaxf((float)u(1.5f), y + uy * len * 0.5f);
+        const float p2x = x + ux * len + lean, p2y = fmaxf((float)u(1.5f), y + uy * len); // never above the card
+        HatSpine h;
+        makeSpine(h, p0x, p0y, p1x, p1y, p2x, p2y);
+        const float wMax = u(5.6f);
+        for (uint8_t i = 0; i <= HatSpine::SEG; i++)                                                                 // wide in the lower middle, rounded tip
+            h.w[i] = wMax * powf(fmaxf(0.0f, sinf((float)M_PI * (0.12f + 0.88f * i / (float)HatSpine::SEG))), 0.6f); // (sin(pi) can come out slightly negative)
+        // spine runs up the ear: +normal is the right-hand side, so the lower/inner side of the left ear is -normal
+        for (uint8_t i = 0; i < HatSpine::SEG; i++)
+            hatBand(g, h, i, -1.2f, 1.2f, cOut);
+        for (uint8_t i = 0; i < HatSpine::SEG; i++)
+            hatBand(g, h, i, -1.0f, 1.0f, cFur);
+        for (uint8_t i = 0; i < HatSpine::SEG; i++) // a little volume on the outer side
+            hatBand(g, h, i, side > 0 ? 0.55f : -1.0f, side > 0 ? 1.0f : -0.55f, cFurShade);
+        for (uint8_t i = 1; i + 2 < HatSpine::SEG; i++) // the pink inside
+            hatBand(g, h, i, -0.5f, 0.5f, cInner);
+    }
+
+    static void fgEaster(TFT_eSPI &g, uint32_t now, int16_t cy, int16_t eyeW, int16_t eyeH)
+    {
+        // bunny ears on the eyes; the right one twitches for half a second every 7 s
+        float tw = 0;
+        if ((now % 7000) < 500)
+            tw = sinf((now % 7000) / 500.0f * (float)M_PI);
+        for (int8_t side = -1; side <= 1; side += 2)
         {
-            int16_t ex = (side < 0 ? lcx : rcx) + side * u(3);
-            int16_t rx = u(5), ry = u(13);
-            if (side > 0 && (now % 7000) < 500)
-            {
-                float tw = sinf((now % 7000) / 500.0f * (float)M_PI);
-                ex += (int16_t)(tw * u(4));
-                ry -= (int16_t)(tw * u(3));
-            }
-            int16_t ecy = eyeTop - u(1) - ry;
-            if (ecy - ry < 0) // never above the card
-                ry = (eyeTop - u(1)) / 2, ecy = eyeTop - u(1) - ry;
-            g.fillEllipse(ex, ecy, rx, ry, rgb(246, 244, 250));
-            g.fillEllipse(ex, ecy + u(1), imax(1, rx - u(2)), imax(2, ry - u(3)), rgb(255, 170, 195));
+            float ex, ey, rx, ry;
+            occEye(side, cy, eyeW, eyeH, ex, ey, rx, ry);
+            drawBunnyEar(g, ex, ey, rx, ry, side, side > 0 ? tw : 0.0f);
         }
         // eggs in the bottom corners, one hops now and then
         struct Egg
@@ -399,46 +480,19 @@ namespace disp
         }
     }
 
-    // The hat is a curved cone, built as a strip of quads along a spine (a quadratic curve) in screen coordinates.
-    struct HatSpine
-    {
-        static constexpr uint8_t SEG = 14;
-        float x[SEG + 1], y[SEG + 1], nx[SEG + 1], ny[SEG + 1], w[SEG + 1];
-    };
-
-    // A band of the hat between two offsets (a..b, in half-widths) from the spine, between segment i and i+1.
-    static void hatBand(TFT_eSPI &g, const HatSpine &h, uint8_t i, float a, float b, uint16_t c)
-    {
-        int16_t ax = (int16_t)(h.x[i] + h.nx[i] * h.w[i] * a + 0.5f), ay = (int16_t)(h.y[i] + h.ny[i] * h.w[i] * a + 0.5f);
-        int16_t bx = (int16_t)(h.x[i] + h.nx[i] * h.w[i] * b + 0.5f), by = (int16_t)(h.y[i] + h.ny[i] * h.w[i] * b + 0.5f);
-        int16_t cx = (int16_t)(h.x[i + 1] + h.nx[i + 1] * h.w[i + 1] * a + 0.5f), cyy = (int16_t)(h.y[i + 1] + h.ny[i + 1] * h.w[i + 1] * a + 0.5f);
-        int16_t dx = (int16_t)(h.x[i + 1] + h.nx[i + 1] * h.w[i + 1] * b + 0.5f), dy = (int16_t)(h.y[i + 1] + h.ny[i + 1] * h.w[i + 1] * b + 0.5f);
-        g.fillTriangle(ax, ay, bx, by, cx, cyy, c);
-        g.fillTriangle(bx, by, cx, cyy, dx, dy, c);
-    }
-
-    // A Santa hat worn on the round eye (centre ex,ey; radii rx,ry): it sits on the upper-left of the eye, tilted to
-    // follow the curve, with a fluffy brim that hugs the eye's outline; the cone flops over to the LEFT (it sways a
-    // little) and the pompom bobs and rests near the top of the eye. The cone is shaded below and lit above.
+    // A Santa hat worn on the left eye: it sits on the upper-left of the eye, tilted to follow the curve, with a fluffy
+    // brim that hugs the eye's outline; the cone goes up and flops over to the LEFT (it sways a little) and the pompom
+    // bobs at the tip. The cone is shaded below and lit above.
     static void drawSantaHat(TFT_eSPI &g, uint32_t now, float ex, float ey, float rx, float ry)
     {
         const uint16_t cOut = rgb(125, 8, 24), cBase = rgb(214, 28, 44), cShade = rgb(170, 17, 36), cLight = rgb(244, 86, 92);
         const uint16_t cFur = rgb(252, 252, 255), cFurShade = rgb(186, 202, 232);
 
-        // point / outward direction on the eye outline at angle t from the top (negative = to the left)
-        auto onEye = [&](float t, float &x, float &y, float &ux, float &uy)
-        {
-            x = ex + rx * sinf(t);
-            y = ey - ry * cosf(t);
-            float nx = sinf(t) / rx, ny = -cosf(t) / ry, l = sqrtf(nx * nx + ny * ny);
-            ux = nx / l;
-            uy = ny / l;
-        };
         const float t0 = -0.42f, dt = 0.52f; // the brim covers this arc of the eye
         float ax, ay, aux, auy, bx, by, bux, buy, ox, oy, upx, upy;
-        onEye(t0 - dt, ax, ay, aux, auy);
-        onEye(t0 + dt, bx, by, bux, buy);
-        onEye(t0, ox, oy, upx, upy);
+        eyeOutline(ex, ey, rx, ry, t0 - dt, ax, ay, aux, auy);
+        eyeOutline(ex, ey, rx, ry, t0 + dt, bx, by, bux, buy);
+        eyeOutline(ex, ey, rx, ry, t0, ox, oy, upx, upy);
         float chord = sqrtf((bx - ax) * (bx - ax) + (by - ay) * (by - ay));
 
         float sway = sinf(now / 900.0f) * u(1.5f);
@@ -451,19 +505,9 @@ namespace disp
         const float wBase = chord * 0.5f + u(0.3f), wTip = u(1.2f);
 
         HatSpine h;
+        makeSpine(h, p0x, p0y, p1x, p1y, p2x, p2y);
         for (uint8_t i = 0; i <= HatSpine::SEG; i++)
-        {
-            float t = i / (float)HatSpine::SEG, it = 1.0f - t;
-            h.x[i] = it * it * p0x + 2 * it * t * p1x + t * t * p2x;
-            h.y[i] = it * it * p0y + 2 * it * t * p1y + t * t * p2y;
-            float tx = 2 * it * (p1x - p0x) + 2 * t * (p2x - p1x), ty = 2 * it * (p1y - p0y) + 2 * t * (p2y - p1y);
-            float l = sqrtf(tx * tx + ty * ty);
-            if (l < 0.001f)
-                l = 1.0f;
-            h.nx[i] = -ty / l; // +normal = the right / upper side of the hat
-            h.ny[i] = tx / l;
-            h.w[i] = wTip + (wBase - wTip) * powf(it, 0.85f);
-        }
+            h.w[i] = wTip + (wBase - wTip) * powf(1.0f - i / (float)HatSpine::SEG, 0.85f);
         for (uint8_t i = 0; i < HatSpine::SEG; i++) // dark outline, then the cloth
             hatBand(g, h, i, -1.14f, 1.14f, cOut);
         for (uint8_t i = 0; i < HatSpine::SEG; i++)
@@ -493,14 +537,14 @@ namespace disp
             {
                 float t = t0 - dt + 2 * dt * k / (float)(puffs - 1);
                 float x, y, ux, uy;
-                onEye(t, x, y, ux, uy);
+                eyeOutline(ex, ey, rx, ry, t, x, y, ux, uy);
                 float inset = pass == 0 ? u(1.9f) : u(0.7f);
                 int16_t r = (k & 1) ? imax(1, pur - 1) : pur;
                 g.fillCircle((int16_t)(x - ux * inset + 0.5f), (int16_t)(y - uy * inset + 0.5f), r, pass == 0 ? cFurShade : cFur);
             }
     }
 
-    static void fgChristmas(TFT_eSPI &g, uint32_t now, int16_t cy, int16_t eyeW, int16_t eyeH, int16_t lcx)
+    static void fgChristmas(TFT_eSPI &g, uint32_t now, int16_t cy, int16_t eyeW, int16_t eyeH)
     {
         // a string of lights along the top edge
         const uint8_t n = 9;
@@ -523,15 +567,9 @@ namespace disp
             uint16_t c = on ? cols[i & 3] : dimColor(cols[i & 3], 90);
             g.fillCircle(x, y + u(2), imax(2, (int16_t)u(2)), c);
         }
-        // Santa hat on the left eye: on the real eye if the character drew it just now, else where it normally is
+        // Santa hat on the left eye
         float ex, ey, erx, ery;
-        if (!charLeftEyeGeom(ex, ey, erx, ery))
-        {
-            ex = W / 2 - 28.5f * sc;
-            ey = (float)cy;
-            erx = eyeW * 0.5f;
-            ery = eyeH * 0.5f;
-        }
+        occEye(-1, cy, eyeW, eyeH, ex, ey, erx, ery);
         drawSantaHat(g, now, ex, ey, erx, ery);
     }
 
@@ -581,7 +619,57 @@ namespace disp
         }
     }
 
-    static void fgNewYear(TFT_eSPI &g, uint32_t now, int16_t cy, int16_t eyeW, int16_t eyeH, int16_t rcx)
+    // The New Year's Eve party hat on the right eye: a straight cone tilted with the curve of the eye, gold stripes,
+    // a few confetti dots on it and a pompom that wobbles at the tip.
+    static void drawPartyHat(TFT_eSPI &g, uint32_t now, int16_t cy, int16_t eyeW, int16_t eyeH)
+    {
+        const uint16_t cOut = rgb(35, 60, 160), cBase = rgb(80, 130, 255), cShade = rgb(55, 95, 215), cLight = rgb(150, 190, 255), cGold = rgb(255, 205, 60);
+        float ex, ey, rx, ry;
+        occEye(1, cy, eyeW, eyeH, ex, ey, rx, ry);
+
+        const float t0 = 0.42f, dt = 0.46f;
+        float ax, ay, aux, auy, bx, by, bux, buy, ox, oy, upx, upy;
+        eyeOutline(ex, ey, rx, ry, t0 - dt, ax, ay, aux, auy);
+        eyeOutline(ex, ey, rx, ry, t0 + dt, bx, by, bux, buy);
+        eyeOutline(ex, ey, rx, ry, t0, ox, oy, upx, upy);
+        float chord = sqrtf((bx - ax) * (bx - ax) + (by - ay) * (by - ay));
+
+        float wob = sinf(now / 700.0f) * u(1.4f);
+        const float p0x = ox - upx * u(1.5f), p0y = oy - upy * u(1.5f);
+        const float p2x = ox + upx * u(22) + wob, p2y = oy + upy * u(22);
+        HatSpine h;
+        makeSpine(h, p0x, p0y, (p0x + p2x) * 0.5f + wob * 0.3f, (p0y + p2y) * 0.5f, p2x, p2y);
+        const float wBase = chord * 0.5f + u(0.3f);
+        for (uint8_t i = 0; i <= HatSpine::SEG; i++)
+            h.w[i] = fmaxf(0.4f, wBase * (1.0f - i / (float)HatSpine::SEG));
+        for (uint8_t i = 0; i < HatSpine::SEG; i++)
+            hatBand(g, h, i, -1.16f, 1.16f, cOut);
+        for (uint8_t i = 0; i < HatSpine::SEG; i++)
+            hatBand(g, h, i, -1.0f, 1.0f, cBase);
+        for (uint8_t i = 0; i < HatSpine::SEG; i++) // the cone runs up and to the right: its right side is the lower one
+            hatBand(g, h, i, 0.35f, 1.0f, cShade);
+        for (uint8_t i = 0; i + 2 < HatSpine::SEG; i++)
+            hatBand(g, h, i, -0.72f, -0.32f, cLight);
+        static const uint8_t stripes[3][2] = {{0, 1}, {4, 6}, {9, 10}};
+        for (const auto &st : stripes)
+            for (uint8_t i = st[0]; i < st[1]; i++)
+                hatBand(g, h, i, -1.0f, 1.0f, cGold);
+        // confetti dots on the cloth
+        static const uint8_t dotI[4] = {2, 3, 7, 8};
+        static const float dotA[4] = {-0.35f, 0.4f, 0.1f, -0.45f};
+        for (uint8_t k = 0; k < 4; k++)
+        {
+            uint8_t i = dotI[k];
+            g.drawPixel((int16_t)(h.x[i] + h.nx[i] * h.w[i] * dotA[k]), (int16_t)(h.y[i] + h.ny[i] * h.w[i] * dotA[k]), k & 1 ? rgb(255, 255, 255) : rgb(255, 150, 190));
+        }
+        // pompom
+        int16_t px = (int16_t)(h.x[HatSpine::SEG] + 0.5f), py = (int16_t)(h.y[HatSpine::SEG] + 0.5f);
+        int16_t pr = imax(2, (int16_t)u(2.8f));
+        g.fillCircle(px, py, pr, rgb(255, 80, 110));
+        g.fillCircle(px - pr / 3, py - pr / 3, imax(1, pr / 3), rgb(255, 190, 205));
+    }
+
+    static void fgNewYear(TFT_eSPI &g, uint32_t now, int16_t cy, int16_t eyeW, int16_t eyeH)
     {
         // confetti
         for (uint8_t i = 0; i < 16; i++)
@@ -593,12 +681,7 @@ namespace disp
             g.fillRect((int16_t)xx, (int16_t)yy, flip ? 2 : 4, flip ? 4 : 2, partyColor(i));
         }
         // party hat on the right eye
-        int16_t eyeTop = cy - eyeH / 2;
-        int16_t brimY = eyeTop + u(1);
-        int16_t tipX = rcx + u(5), tipY = brimY - u(16);
-        g.fillTriangle(rcx - eyeW / 3, brimY, rcx + eyeW / 3, brimY, tipX, tipY, rgb(80, 130, 255));
-        g.fillTriangle(rcx - eyeW / 6, brimY - u(5), rcx + eyeW / 6, brimY - u(5), tipX, tipY, rgb(255, 205, 60)); // stripe
-        g.fillCircle(tipX, tipY, u(2.5f), rgb(255, 80, 110));
+        drawPartyHat(g, now, cy, eyeW, eyeH);
     }
 
     // 10..1 before midnight, the new year right after: a dark plaque with gold text at the top.
@@ -632,12 +715,15 @@ namespace disp
         }
     }
 
-    static void fgValentine(TFT_eSPI &g, uint32_t now, int16_t cy, int16_t eyeW, int16_t eyeH, int16_t lcx, int16_t rcx)
+    static void fgValentine(TFT_eSPI &g, uint32_t now, int16_t cy, int16_t eyeW, int16_t eyeH)
     {
-        // blushing cheeks under the eyes
-        int16_t chY = cy + eyeH / 2 - u(1);
-        drawCheek(g, lcx - eyeW / 2 + u(1), chY, u(6), u(3.5f), 1.0f);
-        drawCheek(g, rcx + eyeW / 2 - u(1), chY, u(6), u(3.5f), 1.0f);
+        // blushing cheeks under the outer-lower part of each real eye
+        for (int8_t side = -1; side <= 1; side += 2)
+        {
+            float ex, ey, rx, ry;
+            occEye(side, cy, eyeW, eyeH, ex, ey, rx, ry);
+            drawCheek(g, (int16_t)(ex + side * rx * 0.48f), (int16_t)(ey + ry + u(2.5f)), u(7), u(4), 1.0f);
+        }
         // a big heart in the bottom-right corner that beats twice, then rests
         uint32_t t = now % 1400;
         float beat = 0;
@@ -1022,20 +1108,19 @@ namespace disp
         int16_t R = W / 8;
         int16_t eyeW = R * 2, eyeH = (int16_t)(R * 2.25f);
         int16_t cy = (int16_t)(faceH * FACE_CY_FRAC);
-        int16_t lcx = W / 2 - R * 2, rcx = W / 2 + R * 2;
         switch (occ.kind)
         {
         case Occasion::HALLOWEEN:
             fgHalloween(g, now);
             break;
         case Occasion::EASTER:
-            fgEaster(g, now, cy, eyeW, eyeH, lcx, rcx);
+            fgEaster(g, now, cy, eyeW, eyeH);
             break;
         case Occasion::CHRISTMAS:
-            fgChristmas(g, now, cy, eyeW, eyeH, lcx);
+            fgChristmas(g, now, cy, eyeW, eyeH);
             break;
         case Occasion::VALENTINE:
-            fgValentine(g, now, cy, eyeW, eyeH, lcx, rcx);
+            fgValentine(g, now, cy, eyeW, eyeH);
             break;
         case Occasion::CHAHARSHANBE_SURI:
             fgChaharshanbe(g, now);
@@ -1048,7 +1133,7 @@ namespace disp
             break;
         case Occasion::NEW_YEAR_EVE:
         {
-            fgNewYear(g, now, cy, eyeW, eyeH, rcx);
+            fgNewYear(g, now, cy, eyeW, eyeH);
             char buf[8];
             if (occ.countdown > 0)
             {

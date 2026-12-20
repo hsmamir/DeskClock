@@ -535,21 +535,22 @@ namespace disp
     // ---------------------------------------------------------------------------------------------
     //  Public: the eye
     // ---------------------------------------------------------------------------------------------
-    static struct
+    static struct EyeRec
     {
         float cx, cy, rx, ry;
         uint32_t stamp;
         bool ok;
-    } gLeftEye = {0, 0, 0, 0, 0, false};
+    } gEyeRec[2] = {};
 
-    bool charLeftEyeGeom(float &cx, float &cy, float &rx, float &ry)
+    bool charEyeGeom(int8_t side, float &cx, float &cy, float &rx, float &ry)
     {
-        if (!gLeftEye.ok || millis() - gLeftEye.stamp > 100)
+        const EyeRec &e = gEyeRec[side < 0 ? 0 : 1];
+        if (!e.ok || (uint32_t)millis() - e.stamp > 100)
             return false;
-        cx = gLeftEye.cx;
-        cy = gLeftEye.cy;
-        rx = gLeftEye.rx;
-        ry = gLeftEye.ry;
+        cx = e.cx;
+        cy = e.cy;
+        rx = e.rx;
+        ry = e.ry;
         return true;
     }
 
@@ -564,8 +565,7 @@ namespace disp
         const float R = W / 8.0f;
         const float fw = s.w / (2.0f * R);
         const float cxe = eyeX(cx, side);
-        if (side < 0) // remembered for the occasion decorations (charLeftEyeGeom)
-            gLeftEye = {cxe + 0.35f * s.x, cy + 0.35f * s.y, s.w * 0.5f, s.h * 0.5f, (uint32_t)millis(), true};
+        gEyeRec[side < 0 ? 0 : 1] = {cxe + 0.35f * s.x, cy + 0.35f * s.y, s.w * 0.5f, s.h * 0.5f, (uint32_t)millis(), true}; // for the occasion decorations (charEyeGeom)
 
         // Happy lids (a wink): the clean arch instead of the half-cut eye.
         if (s.lidBot > 0.25f && shine)
