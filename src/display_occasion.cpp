@@ -13,9 +13,10 @@
 // runs right after the background (behind the eyes), drawOccasionFront() after the eyes.
 // The dates are in occasionUpdate(); occasion_preview() (web page) forces one for a short while.
 #include "display_internal.h"
-#include "display_vazir.h" // Persian smooth fonts (plaques of the Iranian occasions)
-#include "persian_text.h"  // shaping + right-to-left order for them
-#include "jalali.h"        // Persian calendar
+#include "display_character.h" // charLeftEyeGeom(): where the real eye is
+#include "display_vazir.h"     // Persian smooth fonts (plaques of the Iranian occasions)
+#include "persian_text.h"      // shaping + right-to-left order for them
+#include "jalali.h"            // Persian calendar
 #include "occasion.h"
 
 // ---- preview, written by the web task, read by the display task ----
@@ -398,6 +399,107 @@ namespace disp
         }
     }
 
+    // The hat is a curved cone, built as a strip of quads along a spine (a quadratic curve) in screen coordinates.
+    struct HatSpine
+    {
+        static constexpr uint8_t SEG = 14;
+        float x[SEG + 1], y[SEG + 1], nx[SEG + 1], ny[SEG + 1], w[SEG + 1];
+    };
+
+    // A band of the hat between two offsets (a..b, in half-widths) from the spine, between segment i and i+1.
+    static void hatBand(TFT_eSPI &g, const HatSpine &h, uint8_t i, float a, float b, uint16_t c)
+    {
+        int16_t ax = (int16_t)(h.x[i] + h.nx[i] * h.w[i] * a + 0.5f), ay = (int16_t)(h.y[i] + h.ny[i] * h.w[i] * a + 0.5f);
+        int16_t bx = (int16_t)(h.x[i] + h.nx[i] * h.w[i] * b + 0.5f), by = (int16_t)(h.y[i] + h.ny[i] * h.w[i] * b + 0.5f);
+        int16_t cx = (int16_t)(h.x[i + 1] + h.nx[i + 1] * h.w[i + 1] * a + 0.5f), cyy = (int16_t)(h.y[i + 1] + h.ny[i + 1] * h.w[i + 1] * a + 0.5f);
+        int16_t dx = (int16_t)(h.x[i + 1] + h.nx[i + 1] * h.w[i + 1] * b + 0.5f), dy = (int16_t)(h.y[i + 1] + h.ny[i + 1] * h.w[i + 1] * b + 0.5f);
+        g.fillTriangle(ax, ay, bx, by, cx, cyy, c);
+        g.fillTriangle(bx, by, cx, cyy, dx, dy, c);
+    }
+
+    // A Santa hat worn on the round eye (centre ex,ey; radii rx,ry): it sits on the upper-left of the eye, tilted to
+    // follow the curve, with a fluffy brim that hugs the eye's outline; the cone flops over to the LEFT (it sways a
+    // little) and the pompom bobs and rests near the top of the eye. The cone is shaded below and lit above.
+    static void drawSantaHat(TFT_eSPI &g, uint32_t now, float ex, float ey, float rx, float ry)
+    {
+        const uint16_t cOut = rgb(125, 8, 24), cBase = rgb(214, 28, 44), cShade = rgb(170, 17, 36), cLight = rgb(244, 86, 92);
+        const uint16_t cFur = rgb(252, 252, 255), cFurShade = rgb(186, 202, 232);
+
+        // point / outward direction on the eye outline at angle t from the top (negative = to the left)
+        auto onEye = [&](float t, float &x, float &y, float &ux, float &uy)
+        {
+            x = ex + rx * sinf(t);
+            y = ey - ry * cosf(t);
+            float nx = sinf(t) / rx, ny = -cosf(t) / ry, l = sqrtf(nx * nx + ny * ny);
+            ux = nx / l;
+            uy = ny / l;
+        };
+        const float t0 = -0.42f, dt = 0.52f; // the brim covers this arc of the eye
+        float ax, ay, aux, auy, bx, by, bux, buy, ox, oy, upx, upy;
+        onEye(t0 - dt, ax, ay, aux, auy);
+        onEye(t0 + dt, bx, by, bux, buy);
+        onEye(t0, ox, oy, upx, upy);
+        float chord = sqrtf((bx - ax) * (bx - ax) + (by - ay) * (by - ay));
+
+        float sway = sinf(now / 900.0f) * u(1.5f);
+        float bob = sinf(now / 620.0f + 1.0f) * u(0.8f);
+
+        // spine: starts a little inside the brim, goes up along the eye's outward direction, then flops to the left
+        const float p0x = ox - upx * u(2.5f), p0y = oy - upy * u(2.5f);
+        const float p1x = ox + upx * u(30) + u(4) + sway * 0.4f, p1y = oy + upy * u(30);
+        const float p2x = ox - u(21) + sway, p2y = oy + u(1.5f) + bob * 0.5f;
+        const float wBase = chord * 0.5f + u(0.3f), wTip = u(1.2f);
+
+        HatSpine h;
+        for (uint8_t i = 0; i <= HatSpine::SEG; i++)
+        {
+            float t = i / (float)HatSpine::SEG, it = 1.0f - t;
+            h.x[i] = it * it * p0x + 2 * it * t * p1x + t * t * p2x;
+            h.y[i] = it * it * p0y + 2 * it * t * p1y + t * t * p2y;
+            float tx = 2 * it * (p1x - p0x) + 2 * t * (p2x - p1x), ty = 2 * it * (p1y - p0y) + 2 * t * (p2y - p1y);
+            float l = sqrtf(tx * tx + ty * ty);
+            if (l < 0.001f)
+                l = 1.0f;
+            h.nx[i] = -ty / l; // +normal = the right / upper side of the hat
+            h.ny[i] = tx / l;
+            h.w[i] = wTip + (wBase - wTip) * powf(it, 0.85f);
+        }
+        for (uint8_t i = 0; i < HatSpine::SEG; i++) // dark outline, then the cloth
+            hatBand(g, h, i, -1.14f, 1.14f, cOut);
+        for (uint8_t i = 0; i < HatSpine::SEG; i++)
+            hatBand(g, h, i, -1.0f, 1.0f, cBase);
+        for (uint8_t i = 0; i < HatSpine::SEG; i++) // shaded lower side, light on the upper side (the cone hangs to the left)
+            hatBand(g, h, i, -1.0f, -0.35f, cShade);
+        for (uint8_t i = 0; i + 3 < HatSpine::SEG; i++)
+            hatBand(g, h, i, 0.32f, 0.72f, cLight);
+
+        // pompom at the tip: fluff bumps, a shaded ball, a white ball, a highlight
+        int16_t px = (int16_t)(h.x[HatSpine::SEG] - u(1)), py = (int16_t)(h.y[HatSpine::SEG] + u(1.5f));
+        int16_t pr = imax(3, (int16_t)u(4.0f));
+        for (uint8_t k = 0; k < 7; k++)
+        {
+            float a = k * (2.0f * (float)M_PI / 7.0f) + 0.4f;
+            g.fillCircle(px + (int16_t)(cosf(a) * pr * 0.78f), py + (int16_t)(sinf(a) * pr * 0.78f), imax(1, pr * 45 / 100), cFurShade);
+        }
+        g.fillCircle(px + 1, py + 1, pr - 1, cFurShade);
+        g.fillCircle(px - 1, py - 1, pr - 1, cFur);
+        g.fillCircle(px - pr / 3, py - pr / 3, imax(1, pr / 4), C_WHITE);
+
+        // brim: round puffs along the eye's outline (a bluish shadow row on the inner side first, then the white row)
+        const uint8_t puffs = 9;
+        int16_t pur = imax(2, (int16_t)u(2.9f));
+        for (uint8_t pass = 0; pass < 2; pass++)
+            for (uint8_t k = 0; k < puffs; k++)
+            {
+                float t = t0 - dt + 2 * dt * k / (float)(puffs - 1);
+                float x, y, ux, uy;
+                onEye(t, x, y, ux, uy);
+                float inset = pass == 0 ? u(1.9f) : u(0.7f);
+                int16_t r = (k & 1) ? imax(1, pur - 1) : pur;
+                g.fillCircle((int16_t)(x - ux * inset + 0.5f), (int16_t)(y - uy * inset + 0.5f), r, pass == 0 ? cFurShade : cFur);
+            }
+    }
+
     static void fgChristmas(TFT_eSPI &g, uint32_t now, int16_t cy, int16_t eyeW, int16_t eyeH, int16_t lcx)
     {
         // a string of lights along the top edge
@@ -421,15 +523,16 @@ namespace disp
             uint16_t c = on ? cols[i & 3] : dimColor(cols[i & 3], 90);
             g.fillCircle(x, y + u(2), imax(2, (int16_t)u(2)), c);
         }
-        // Santa hat on the left eye
-        int16_t eyeTop = cy - eyeH / 2;
-        int16_t brimY = eyeTop + u(1);
-        int16_t sway = (int16_t)(sinf(now / 900.0f) * u(1.5f));
-        int16_t tipX = lcx + eyeW / 2 + u(6) + sway, tipY = brimY - u(15);
-        g.fillTriangle(lcx - eyeW / 2 - u(1), brimY, lcx + eyeW / 2 + u(1), brimY, tipX, tipY, rgb(215, 25, 40));
-        g.fillTriangle(lcx, brimY, lcx + eyeW / 2 + u(1), brimY, tipX, tipY, rgb(175, 15, 30)); // shade
-        g.fillRoundRect(lcx - eyeW / 2 - u(4), brimY - u(2.5f), eyeW + u(8), u(5), u(2.5f), rgb(250, 250, 252));
-        g.fillCircle(tipX, tipY, u(3), rgb(250, 250, 252));
+        // Santa hat on the left eye: on the real eye if the character drew it just now, else where it normally is
+        float ex, ey, erx, ery;
+        if (!charLeftEyeGeom(ex, ey, erx, ery))
+        {
+            ex = W / 2 - 28.5f * sc;
+            ey = (float)cy;
+            erx = eyeW * 0.5f;
+            ery = eyeH * 0.5f;
+        }
+        drawSantaHat(g, now, ex, ey, erx, ery);
     }
 
     // =====================================================================

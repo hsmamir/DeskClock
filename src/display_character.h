@@ -34,6 +34,10 @@ namespace disp
     void drawCharacterEye(TFT_eSPI &g, int16_t cx, int16_t cy, const EyeShape &s, float openness, int8_t side,
                           uint16_t cTop, uint16_t cBot, bool shine);
 
+    // Where the LEFT eye was drawn last (centre, radii in px; false if it was not drawn in the last ~100 ms).
+    // The yearly occasions (Santa hat ...) use it so decorations sit on the real eye, wherever it is.
+    bool charLeftEyeGeom(float &cx, float &cy, float &rx, float &ry);
+
     // The mouth shapes of the design sheet. All are small and thin.
     enum class CharMouth : uint8_t
     {
@@ -55,9 +59,9 @@ namespace disp
 
     // Other faces of the character. R is the glyph radius the old code used (W / 8 = full size), so the
     // "pop" animations (R * pop) keep working. cx / cy = where the old eye would be.
-    void charHappyEye(TFT_eSPI &g, int16_t cx, int16_t cy, int16_t R);   // "^" arch (the wink) + blush
-    void charContentEye(TFT_eSPI &g, int16_t cx, int16_t cy, int16_t R); // closed, curving down + blush
-    void charHeartEye(TFT_eSPI &g, int16_t cx, int16_t cy, int16_t R, float pulse); // "Love": a glowing heart outline
+    void charHappyEye(TFT_eSPI &g, int16_t cx, int16_t cy, int16_t R);               // "^" arch (the wink) + blush
+    void charContentEye(TFT_eSPI &g, int16_t cx, int16_t cy, int16_t R);             // closed, curving down + blush
+    void charHeartEye(TFT_eSPI &g, int16_t cx, int16_t cy, int16_t R, float pulse);  // "Love": a glowing heart outline
     void charSpiralEye(TFT_eSPI &g, int16_t cx, int16_t cy, int16_t R, float phase); // phase in rad, may be negative
     // "Cold": the squeezed eye ">" (left) / "<" (right) + blush.
     void charColdEye(TFT_eSPI &g, int16_t cx, int16_t cy, int16_t R);
