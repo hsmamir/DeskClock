@@ -21,6 +21,11 @@ namespace disp
     // Like clockScreenSig(): changes whenever the page would look different (the Weather page: ten times a second, for the icon).
     uint32_t sidePageSig(DisplayMode mode, bool haveTime, const struct tm &ti, uint32_t now);
 
+    // The PC page (display_page_pc.cpp): what the computer on the USB cable reports, see pc_link.h. It is the last page of
+    // the knob cycle and exists only while the computer's data arrives. pcPageSig() changes whenever it would look different.
+    void drawPcPage(TFT_eSPI &g, uint32_t now);
+    uint32_t pcPageSig(uint32_t now);
+
     // WiFi state for the pages (display_screens.cpp): wifiLost() is true while the WiFi is down; drawWifiLostMini() draws
     // the crossed-out WiFi icon at (cx, cy) with outer radius r, and nothing while online.
     bool wifiLost();

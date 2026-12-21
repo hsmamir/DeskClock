@@ -13,6 +13,7 @@
 #include "quick_menu.h"
 #include "setup_wizard.h"
 #include "ui_state.h"
+#include "pc_link.h"
 
 // ---------------------------------------------------------------------------------------
 // Debounced digital input (touch pad + rotary push button)
@@ -307,6 +308,7 @@ static bool handlePad()
 // to the end and stops there instead of flying through the whole page. Coming from the next page (counter-clockwise) the
 // page opens at its bottom, coming from the previous one (clockwise) at its top.
 static uint32_t lastWeatherTurnMs = 0; // the last turn while the Weather page was involved (entering counts)
+static uint32_t lastPcTurnMs = 0;      // the same for the PC page (pc_link.h)
 
 static void turnPages(int steps, uint32_t now)
 {
@@ -324,6 +326,7 @@ static void turnPages(int steps, uint32_t now)
             wxAvail[2] = WX_AIRQ_ENABLED && x.aqValid;
         }
     }
+    const bool pcAvail = pc_link_connected(); // the PC page is part of the cycle only while a computer is connected by USB
 #endif
     xSemaphoreTake(g_stateMutex, portMAX_DELAY);
 #if LANDSCAPE_UI
@@ -375,14 +378,36 @@ static void turnPages(int steps, uint32_t now)
                 }
                 // still at the last view: fall through and move on to the neighbouring page
             }
-            int cur; // 0 = face, 1 = clock, 2 = date, 3 = weather
+            if (g_state.displayMode == DisplayMode::PC)
+            {
+                // The PC page has PC_SUB_COUNT sub-pages: a turn steps through them, and at the first / last one (after
+                // PC_SCROLL_EDGE_PAUSE_MS without turning) on to the next page.
+                const bool still = (uint32_t)(now - lastPcTurnMs) >= (uint32_t)PC_SCROLL_EDGE_PAUSE_MS;
+                lastPcTurnMs = now;
+                const int s = (int)pc_ui_sub() + dir;
+                if (s >= 0 && s < (int)PC_SUB_COUNT)
+                {
+                    pc_ui_set_sub((uint8_t)s);
+                    xSemaphoreGive(g_stateMutex);
+                    return;
+                }
+                if (!still) // at the edge, but the knob was just moving: stay on the page
+                {
+                    xSemaphoreGive(g_stateMutex);
+                    return;
+                }
+            }
+            int cur; // 0 = face, 1 = clock, 2 = date, 3 = weather, 4 = PC (only while a computer is connected)
             if (g_state.displayMode == DisplayMode::DATE)
                 cur = 2;
             else if (g_state.displayMode == DisplayMode::WEATHER)
                 cur = 3;
+            else if (g_state.displayMode == DisplayMode::PC)
+                cur = 4;
             else
                 cur = ui_home_is_clock() ? 1 : 0;
-            const int next = (cur + (dir > 0 ? 1 : 3)) % 4; // +1 or -1 (mod 4)
+            const int n = pcAvail ? 5 : 4;                  // the pages in the cycle
+            const int next = (cur + (dir > 0 ? 1 : n - 1)) % n; // +1 or -1 (mod n)
             if (next == 2)
                 g_state.displayMode = DisplayMode::DATE;
             else if (next == 3)
@@ -399,6 +424,12 @@ static void turnPages(int steps, uint32_t now)
                         }
                 g_state.weatherScrollStep = (uint8_t)first;
                 lastWeatherTurnMs = now; // the turn that brought us here must not also leave again
+            }
+            else if (next == 4)
+            {
+                g_state.displayMode = DisplayMode::PC;
+                pc_ui_set_sub(dir > 0 ? 0 : (uint8_t)(PC_SUB_COUNT - 1)); // from Weather: the first sub-page; back from the face: the last
+                lastPcTurnMs = now;                                       // the turn that brought us here must not also leave again
             }
             else
             {
@@ -715,7 +746,7 @@ static void autoReturnToClock(bool activity)
         lastSeenMode = m;
     }
     // the quick menu has its own timeout (quickmenu_tick), which also drops an unsaved edit
-    uint32_t limit = (m == DisplayMode::CLOCK || m == DisplayMode::MENU || m == DisplayMode::SETUP) ? 0 : (m == DisplayMode::DIAG ? DIAG_RETURN_MS : DISPLAY_RETURN_MS);
+    uint32_t limit = (m == DisplayMode::CLOCK || m == DisplayMode::MENU || m == DisplayMode::SETUP) ? 0 : (m == DisplayMode::DIAG ? DIAG_RETURN_MS : (m == DisplayMode::PC ? PC_PAGE_RETURN_MS : DISPLAY_RETURN_MS));
     if (limit != 0 && (uint32_t)(now - lastActivityMs) >= limit)
     {
         g_state.displayMode = DisplayMode::CLOCK;

@@ -62,9 +62,9 @@ namespace disp
 
     // Other faces of the character. R is the glyph radius the old code used (W / 8 = full size), so the
     // "pop" animations (R * pop) keep working. cx / cy = where the old eye would be.
-    void charHappyEye(TFT_eSPI &g, int16_t cx, int16_t cy, int16_t R);               // "^" arch (the wink) + blush
-    void charContentEye(TFT_eSPI &g, int16_t cx, int16_t cy, int16_t R);             // closed, curving down + blush
-    void charHeartEye(TFT_eSPI &g, int16_t cx, int16_t cy, int16_t R, float pulse);  // "Love": a glowing heart outline
+    void charHappyEye(TFT_eSPI &g, int16_t cx, int16_t cy, int16_t R);   // "^" arch (the wink) + blush
+    void charContentEye(TFT_eSPI &g, int16_t cx, int16_t cy, int16_t R); // closed, curving down + blush
+    void charHeartEye(TFT_eSPI &g, int16_t cx, int16_t cy, int16_t R, float pulse); // "Love": a glowing heart outline
     void charSpiralEye(TFT_eSPI &g, int16_t cx, int16_t cy, int16_t R, float phase); // phase in rad, may be negative
     // "Cold": the squeezed eye ">" (left) / "<" (right) + blush.
     void charColdEye(TFT_eSPI &g, int16_t cx, int16_t cy, int16_t R);

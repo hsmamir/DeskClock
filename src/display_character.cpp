@@ -202,7 +202,7 @@ namespace disp
                 float dd = bx * bx + by * by;
                 if (dd < d)
                     d = dd;
-                bool c1 = py >= v[2 * i + 1], c2 = py<v[2 * j + 1], c3 = ex * wy> ey * wx;
+                bool c1 = py >= v[2 * i + 1], c2 = py < v[2 * j + 1], c3 = ex * wy > ey * wx;
                 if ((c1 && c2 && c3) || (!c1 && !c2 && !c3))
                     s = -s;
             }

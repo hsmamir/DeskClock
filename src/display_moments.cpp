@@ -232,7 +232,7 @@ namespace disp
         const uint32_t DROP = 450, LIFT_AT = 6100, LIFT = 500;
         int16_t R, cy, lcx, rcx;
         eyeGeom(now, R, cy, lcx, rcx);
-        const int16_t eyeRy = (int16_t)(R * 1.125f); // the eye is 2R wide and 2.25R tall: the lenses cover all of it
+        const int16_t eyeRy = (int16_t)(R * 1.125f);  // the eye is 2R wide and 2.25R tall: the lenses cover all of it
         const int16_t lensH = (int16_t)(2 * eyeRy + u(4));
         const int16_t lensW = 2 * R + u(8);
         const int16_t top = cy - eyeRy - u(2);

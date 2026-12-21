@@ -14,9 +14,9 @@
 // The dates are in occasionUpdate(); occasion_preview() (web page) forces one for a short while.
 #include "display_internal.h"
 #include "display_character.h" // charEyeGeom(): where the real eyes are
-#include "display_vazir.h"     // Persian smooth fonts (plaques of the Iranian occasions)
-#include "persian_text.h"      // shaping + right-to-left order for them
-#include "jalali.h"            // Persian calendar
+#include "display_vazir.h" // Persian smooth fonts (plaques of the Iranian occasions)
+#include "persian_text.h"  // shaping + right-to-left order for them
+#include "jalali.h"        // Persian calendar
 #include "occasion.h"
 
 // ---- preview, written by the web task, read by the display task ----
@@ -421,7 +421,7 @@ namespace disp
         HatSpine h;
         makeSpine(h, p0x, p0y, p1x, p1y, p2x, p2y);
         const float wMax = u(5.6f);
-        for (uint8_t i = 0; i <= HatSpine::SEG; i++)                                                                 // wide in the lower middle, rounded tip
+        for (uint8_t i = 0; i <= HatSpine::SEG; i++) // wide in the lower middle, rounded tip
             h.w[i] = wMax * powf(fmaxf(0.0f, sinf((float)M_PI * (0.12f + 0.88f * i / (float)HatSpine::SEG))), 0.6f); // (sin(pi) can come out slightly negative)
         // spine runs up the ear: +normal is the right-hand side, so the lower/inner side of the left ear is -normal
         for (uint8_t i = 0; i < HatSpine::SEG; i++)

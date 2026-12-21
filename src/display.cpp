@@ -477,9 +477,10 @@ void display_tick()
         setupScreenLeft();
         menuScreenLeft();
 
-        // Date / Weather: the side pages of the knob cycle Face -> Clock -> Date -> Weather -> Face (touch.cpp).
+        // Date / Weather / PC: the side pages of the knob cycle Face -> Clock -> Date -> Weather -> PC -> Face (touch.cpp; the PC
+        // page only exists while a computer is connected, pc_link.h).
         // An alarm always brings the face back; the boot wake-up is not interrupted.
-        if (!alarm && (mode == DisplayMode::DATE || mode == DisplayMode::WEATHER) && persona.stage == PStage::RUN)
+        if (!alarm && (mode == DisplayMode::DATE || mode == DisplayMode::WEATHER || mode == DisplayMode::PC) && persona.stage == PStage::RUN)
         {
             // FIX: the "hold for diagnostics" ring (touch.cpp) was only drawn on the face; it is part of the signature now
             const uint32_t sig = sidePageSig(mode, haveTime, ti, now) ^ ((uint32_t)g_state.modeHoldPct * 0x9E3779B1u) ^ (wifiLost() ? 0x5A5A5A5Au : 0u); // FIX: ring + WiFi icon

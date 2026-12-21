@@ -680,6 +680,8 @@ namespace disp
 
     uint32_t sidePageSig(DisplayMode mode, bool haveTime, const struct tm &ti, uint32_t now)
     {
+        if (mode == DisplayMode::PC)
+            return pcPageSig(now);
         if (mode == DisplayMode::WEATHER) // the icon moves: ten frames a second
             return 0xE0000000u | ((now / 100u) & 0x0FFFFFFFu);
         uint32_t s = 0xD0000000u; // Date: changes once a day
@@ -690,6 +692,11 @@ namespace disp
 
     void drawSidePage(TFT_eSPI &g, DisplayMode mode, bool haveTime, const struct tm &ti, bool day, uint32_t now)
     {
+        if (mode == DisplayMode::PC)
+        {
+            drawPcPage(g, now);
+            return;
+        }
         if (mode == DisplayMode::WEATHER)
         {
             // views: 0 = Now, 1 = Next days, 2 = Air quality (the knob picks it, touch.cpp). One without data falls back to Now.

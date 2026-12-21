@@ -1,0 +1,4 @@
+psutil>=5.9
+pyserial>=3.5
+# NVIDIA graphics card data (harmless without an NVIDIA card)
+nvidia-ml-py>=12

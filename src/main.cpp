@@ -23,6 +23,7 @@
 #include "update_check.h"
 #include "display_perf.h"
 #include "rgb_led.h"
+#include "pc_link.h"
 
 AppState g_state;
 SemaphoreHandle_t g_stateMutex;
@@ -146,6 +147,7 @@ static void touchTask(void *pvParameters)
     for (;;)
     {
         touch_tick();
+        pc_link_tick(); // the computer on the USB cable (pc_link.h): reads its packets, shows / hides the PC page
         watchdogFeed();
         vTaskDelay(pollDelay);
     }
@@ -277,6 +279,7 @@ void setup()
 {
     // Before Serial.begin(): the UART baud divider is computed from the clock that is running then.
     setCpuFrequencyMhz(CPU_FREQ_MHZ); // lower peak current (see "Power / brownout" in config.h)
+    Serial.setRxBufferSize(2048); // the computer's packets (pc_link.cpp) must not overflow while the touch task is busy
     Serial.begin(115200);
     servo_early_init(); // drive the servo's zero point right away (it must not wander during the boot)
     rgb_led_init();     // first thing: pins to "LED off" (then the boot colour test)
@@ -287,6 +290,7 @@ void setup()
     ui_state_init();           // clock style of the landscape UI (saved in NVS)
     pet_init();                // pet button statistics (needs the mutexes above)
     reminders_init();          // user reminders from flash (needs g_stateMutex)
+    pc_link_init();            // the USB link to a computer (pc_link.h)
     time_restore_from_flash(); // approximate clock from flash so the alarm works before/without WiFi
     audio_init();
     watchdogInit(); // before the tasks start; each watched task subscribes itself
